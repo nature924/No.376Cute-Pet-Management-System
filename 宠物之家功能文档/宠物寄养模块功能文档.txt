@@ -1,0 +1,1198 @@
+宠物寄养模块功能文档
+
+数据库字段设计
+
+房间表(room)：
+id：整型，自增主键，房间唯一标识，索引字段，非空约束，使用IDENTITY特性自动增长，作为主键索引提升查询性能
+name：字符串，房间名称，VARCHAR(255)类型，不允许为空(NOT NULL)，用于展示和搜索，添加唯一约束(UNIQUE)确保房间名称不重复
+status：字符串，房间状态，VARCHAR(20)类型，不允许为空，默认为"闲置"，可选值有"闲置"和"使用中"，表示房间的当前使用状态
+animal：字符串，宠物昵称，VARCHAR(255)类型，可为空，填充为当前入住该房间的宠物名称，状态为"闲置"时为NULL
+
+寄养表(foster)：
+id：整型，自增主键，寄养记录唯一标识，索引字段，非空约束，使用IDENTITY特性自动增长
+userId：整型，用户ID，外键，关联用户表的主键，标识寄养宠物的主人
+name：字符串，宠物昵称，VARCHAR(255)类型，不允许为空，用于标识寄养的宠物
+time：字符串，寄养时间，VARCHAR(20)类型，不允许为空，格式为"YYYY-MM-DD"，记录寄养开始日期
+days：整型，寄养天数，INTEGER类型，不允许为空，记录寄养持续的天数
+status：字符串，寄养状态，VARCHAR(20)类型，不允许为空，可选值有"待处理"、"寄养中"、"已领回"，表示寄养的处理阶段
+roomId：整型，房间ID，外键，关联房间表的主键，标识宠物被安排的寄养房间，寄养状态为"待处理"时可为NULL
+userName：字符串，用户名称，非数据库字段(@TableField(exist = false))，用于前端展示，从用户表关联获取
+roomName：字符串，房间名称，非数据库字段(@TableField(exist = false))，用于前端展示，从房间表关联获取
+
+数据库表索引设计：
+房间表索引：
+PRIMARY KEY(id)：聚集索引，提升按ID查询和排序的性能
+UNIQUE INDEX uk_room_name(name)：唯一索引，提升按房间名称查询性能，同时确保房间名称不重复
+INDEX idx_room_status(status)：普通索引，提升按房间状态查询的性能，如查询所有闲置房间
+
+寄养表索引：
+PRIMARY KEY(id)：聚集索引，提升按ID查询和排序的性能
+INDEX idx_foster_user_id(userId)：普通索引，提升按用户ID查询的性能，如查询某用户的所有寄养记录
+INDEX idx_foster_status(status)：普通索引，提升按寄养状态查询的性能，如查询所有待处理的寄养申请
+INDEX idx_foster_room_id(roomId)：普通索引，提升按房间ID查询的性能，如查询某房间的寄养情况
+
+数据安全考虑：
+所有字符串类型字段在应用层进行输入验证和转义处理，防止SQL注入和XSS攻击
+重要操作如分配房间、完成寄养应记录审计日志，确保数据可追溯
+宠物被领回后，相关房间状态应自动更新为"闲置"，确保数据一致性
+用户只能查看和操作自己的寄养记录，管理员可查看和操作所有寄养记录
+寄养状态变更应采用事务处理，确保房间状态和寄养状态同步更新
+
+实体类定义
+
+房间实体类核心属性及注解详解：
+【文件路径：com.example.petback.entity.Room】
+
+@Schema(description = "房间表")
+// @Schema注解用于生成API文档，描述整个实体类的用途
+@Data
+// Lombok注解，自动生成getter、setter、equals、hashCode和toString方法
+@NoArgsConstructor
+// Lombok注解，生成无参构造函数
+@AllArgsConstructor
+// Lombok注解，生成包含所有参数的构造函数
+@TableName("room")
+// MyBatis-Plus注解，指定实体类对应的数据库表名
+public class Room {
+    @TableId(type = IdType.AUTO)
+    // @TableId注解标识主键字段，并指定主键生成策略为自动递增
+    @Schema(description = "唯一标识符")
+    // @Schema注解描述字段用途，用于生成API文档
+    private Integer id;
+    // 整型字段，对应数据库中的主键
+    
+    @Schema(description = "房间名")
+    // 描述房间名称字段用途
+    private String name;
+    // 字符串字段，存储房间名称
+    
+    @Schema(description = "房间状态")
+    // 描述房间状态字段用途
+    private String status;
+    // 字符串字段，存储房间状态
+    
+    @TableField(fill = FieldFill.UPDATE)
+    // MyBatis-Plus注解，指定字段在更新时自动填充
+    @Schema(description = "宠物昵称")
+    // 描述宠物昵称字段用途
+    private String animal;
+    // 字符串字段，存储当前入住的宠物昵称，可为空
+}
+
+寄养实体类核心属性及注解详解：
+【文件路径：com.example.petback.entity.Foster】
+
+@Schema(description = "寄养表")
+// @Schema注解用于生成API文档，描述整个实体类的用途
+@Data
+// Lombok注解，自动生成getter、setter、equals、hashCode和toString方法
+@NoArgsConstructor
+// Lombok注解，生成无参构造函数
+@AllArgsConstructor
+// Lombok注解，生成包含所有参数的构造函数
+@TableName("foster")
+// MyBatis-Plus注解，指定实体类对应的数据库表名
+public class Foster {
+    @TableId(type = IdType.AUTO)
+    // @TableId注解标识主键字段，并指定主键生成策略为自动递增
+    @Schema(description = "id")
+    // @Schema注解描述字段用途，用于生成API文档
+    private Integer id;
+    // 整型字段，对应数据库中的主键
+    
+    @Schema(description = "用户id")
+    // 描述用户ID字段用途
+    private Integer userId;
+    // 整型字段，存储用户ID
+    
+    @Schema(description = "宠物昵称")
+    // 描述宠物昵称字段用途
+    private String name;
+    // 字符串字段，存储宠物昵称
+    
+    @Schema(description = "寄养时间")
+    // 描述寄养时间字段用途
+    private String time;
+    // 字符串字段，存储寄养开始时间
+    
+    @Schema(description = "寄养天数")
+    // 描述寄养天数字段用途
+    private Integer days;
+    // 整型字段，存储寄养天数
+    
+    @Schema(description = "寄养状态")
+    // 描述寄养状态字段用途
+    private String status;
+    // 字符串字段，存储寄养状态
+    
+    @Schema(description = "寄养房间id")
+    // 描述寄养房间ID字段用途
+    private Integer roomId;
+    // 整型字段，存储寄养房间ID
+    
+    @TableField(exist = false)
+    // MyBatis-Plus注解，标识此字段不存在于数据库表中
+    @Schema(description = "寄养用户")
+    // 描述用户名称字段用途
+    private String userName;
+    // 字符串字段，存储用户名称，非数据库字段
+    
+    @TableField(exist = false)
+    // MyBatis-Plus注解，标识此字段不存在于数据库表中
+    @Schema(description = "房间名称")
+    // 描述房间名称字段用途
+    private String roomName;
+    // 字符串字段，存储房间名称，非数据库字段
+}
+
+MyBatis Mapper接口设计：
+【文件路径：com.example.petback.mapper.RoomMapper】
+
+@Mapper
+// @Mapper注解标识这是一个MyBatis的Mapper接口，Spring会自动扫描并创建代理实现
+public interface RoomMapper extends BaseMapper<Room> {
+    // 继承BaseMapper接口，自动获取基础的CRUD方法，无需手动编写SQL
+    
+    @Select("SELECT COUNT(*) FROM room WHERE name = #{roomName}")
+    // @Select注解直接在接口中定义SQL查询语句
+    int selectCountByName(@Param("roomName") String roomName);
+    // 自定义方法，通过房间名称查询记录数，用于检查房间名称是否已存在
+    // @Param注解指定方法参数在SQL中的参数名
+    
+    @Update("ALTER TABLE room AUTO_INCREMENT = 1")
+    // @Update注解直接在接口中定义SQL更新语句
+    void resetAutoIncrement();
+    // 自定义方法，重置自增计数器，用于清空表后重新开始计数
+}
+
+【文件路径：com.example.petback.mapper.FosterMapper】
+
+@Mapper
+// @Mapper注解标识这是一个MyBatis的Mapper接口，Spring会自动扫描并创建代理实现
+public interface FosterMapper extends BaseMapper<Foster> {
+    // 继承BaseMapper接口，自动获取基础的CRUD方法，无需手动编写SQL
+    
+    List<Foster> selectAll();
+    // 自定义方法，查询所有寄养记录
+    // 此方法没有使用注解SQL，可能是通过XML映射文件实现，支持更复杂的联表查询
+    
+    Page<Foster> selectByPage(@Param("status") String status, @Param("animalName") String animalName, 
+                              @Param("userId") Integer userId, Page<Foster> page);
+    // 自定义分页查询方法，支持按状态、宠物名称和用户ID筛选
+    // 此方法没有使用注解SQL，可能是通过XML映射文件实现，支持联表查询和复杂条件
+    // @Param注解指定方法参数在SQL中的参数名
+    // Page参数用于分页查询，自动处理分页逻辑
+}
+
+数据库表性能优化：
+适当的索引设计，提高查询性能，特别是对寄养状态、用户ID和房间ID的索引
+使用联合索引优化复合查询条件，如(userId, status)组合查询
+定期对表进行维护和优化，包括碎片整理和统计信息更新
+考虑读写分离，提高并发性能
+缓存常用房间状态数据，减少数据库访问频率
+对寄养记录表考虑按时间范围分区，提高历史数据查询效率
+
+宠物寄养管理功能
+
+功能概述
+宠物寄养管理模块提供了宠物寄养服务的全流程管理，包括寄养申请、房间分配、寄养状态管理和宠物领回等功能。该模块作为宠物服务平台的核心业务组成部分，满足用户临时无法照顾宠物时的寄养需求，同时为平台提供稳定的营收来源。
+
+系统支持用户自主提交寄养申请，指定宠物信息、寄养时间和寄养天数。管理员可以审核寄养申请，为宠物分配适合的寄养房间，并实时更新寄养状态。当用户来领回宠物时，系统支持办理领回手续，自动释放房间资源。
+
+本模块严格控制房间分配逻辑，确保一个房间同时只能安排一只宠物寄养，避免资源冲突。同时，模块实现了基于角色的权限控制，普通用户只能查看和管理自己的寄养记录，而管理员可以查看和处理所有用户的寄养申请。
+
+界面设计采用直观的表格布局和状态标识，使用户和管理员能够清晰地了解寄养记录的当前状态。系统还提供寄养数据导出功能，支持多种格式导出，便于数据分析和财务统计。整个寄养流程设计符合实际业务需求，操作简便，确保高效的寄养服务管理。
+
+实现流程
+1. 寄养申请流程
+   - 用户登录系统后，点击"申请寄养"按钮，打开寄养申请表单
+   - 用户填写宠物昵称、寄养时间、寄养天数等信息
+   - 系统前端验证表单数据有效性，确保必填字段已填写且格式正确
+   - 用户提交申请后，系统自动设置寄养状态为"待处理"
+   - 系统将寄养申请记录保存到数据库，并关联到当前登录用户
+   - 提交成功后，用户可在个人寄养记录列表中查看申请状态
+   - 系统通知管理员有新的寄养申请需要处理
+
+2. 寄养处理流程
+   - 管理员登录系统，查看所有"待处理"状态的寄养申请
+   - 管理员点击"去处理"按钮，打开房间分配对话框
+   - 系统自动加载所有"闲置"状态的房间供管理员选择
+   - 管理员为宠物选择合适的房间并确认
+   - 系统更新寄养记录状态为"寄养中"，同时更新所选房间状态为"使用中"
+   - 系统将宠物昵称记录到房间信息中，建立宠物与房间的关联
+   - 处理完成后，系统刷新寄养记录列表，显示最新状态
+   - 用户可查看自己的寄养申请已被处理，并可看到分配的房间信息
+
+3. 宠物领回流程
+   - 用户到店领回宠物，管理员登录系统处理领回手续
+   - 管理员在寄养记录列表中找到对应记录，点击"领回处理"按钮
+   - 系统弹出确认对话框，要求管理员确认领回操作
+   - 管理员确认后，系统执行以下操作：
+     * 更新寄养记录状态为"已领回"
+     * 将关联房间的状态更新为"闲置"
+     * 清空房间的宠物昵称信息
+   - 系统使用事务确保上述更新操作要么全部成功，要么全部失败
+   - 领回处理完成后，系统刷新寄养记录列表，显示最新状态
+   - 释放的房间可被分配给其他寄养申请使用
+
+4. 寄养记录管理流程
+   - 用户可查看自己的所有寄养记录，包括历史记录
+   - 管理员可查看所有用户的寄养记录，并可按多种条件筛选
+   - 系统支持按宠物昵称、寄养状态等条件搜索寄养记录
+   - 对于"已领回"状态的记录，管理员可以执行删除操作
+   - 删除操作需要二次确认，防止误操作
+   - "待处理"和"寄养中"状态的记录不允许删除，确保业务完整性
+   - 管理员可修改"寄养中"状态记录的信息，如宠物昵称、寄养天数等
+   - 修改时系统会验证新分配的房间是否可用，避免资源冲突
+
+5. 房间管理流程
+   - 管理员可查看所有房间的列表及其当前状态
+   - 系统支持添加新房间，增加寄养容量
+   - 添加房间时，系统会验证房间名称唯一性，防止重复
+   - 新添加的房间默认状态为"闲置"，可立即用于寄养分配
+   - 管理员可修改房间信息，如房间名称
+   - 管理员可删除闲置的房间，但使用中的房间不允许删除
+   - 房间删除操作需要二次确认，防止误操作
+   - 系统支持批量删除多个闲置房间，提高操作效率
+   - 管理员可通过搜索功能快速找到特定房间
+
+6. 数据导出流程
+   - 管理员可将寄养记录数据导出为Excel、CSV或TXT格式
+   - 导出前可设置筛选条件，仅导出符合条件的记录
+   - 导出数据包括完整的寄养信息，便于后续分析和报表生成
+   - 导出操作在前端完成，不增加服务器负担
+   - 导出文件自动下载到管理员本地，便于保存和分享
+   - 导出完成后，系统显示成功提示，优化用户体验 
+
+关键代码示例
+【文件路径：petBack/src/main/java/com/example/petback/controller/RoomController.java：add方法】
+/**
+ * 添加房间
+ * 添加前会检查房间名称是否已存在
+ * @param room 房间信息对象
+ * @return 操作结果
+ */
+@Operation(summary = "添加房间")
+@PostMapping
+public Result<?> add(@RequestBody Room room) {
+    // 检查房间名称是否已存在
+    if (roomMapper.selectCountByName(room.getName()) > 0) {
+        return Result.error("-1","房间名称已存在，请使用其他名称。");
+    }
+    room.setStatus(RoomStatus.EMPTY.getInfo());
+    int res = roomMapper.insert(room);
+    return res>0?Result.success():Result.error("-1","添加失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/RoomController.java：selectPage方法】
+/**
+ * 分页查询房间信息
+ * 支持按房间名称筛选
+ * @param name 房间名称，可选
+ * @param pageNum 页码，默认1
+ * @param pageSize 每页记录数，默认10
+ * @return 分页查询结果
+ */
+@Operation(summary = "分页查询房间信息")
+@GetMapping("/selectPage")
+public Result<?> selectPage(@RequestParam(defaultValue = "") String name,
+                            @RequestParam(defaultValue = "1") Integer pageNum,
+                            @RequestParam(defaultValue = "10") Integer pageSize) {
+    LambdaQueryWrapper<Room> queryWrapper = Wrappers.lambdaQuery();
+    if(StringUtils.isNotBlank(name)){
+        queryWrapper.eq(Room::getName,name);
+    }
+    Page<Room> ResultPage = roomMapper.selectPage(new Page<>(pageNum, pageSize), queryWrapper);
+
+    return Result.success(ResultPage);
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/FosterController.java：add方法】
+/**
+ * 添加寄养记录
+ * 新建寄养申请时，自动设置状态为"待处理"
+ * @param foster 寄养信息对象
+ * @return 操作结果
+ */
+@Operation(summary = "添加记录")
+@PostMapping
+public Result<?> add(@RequestBody Foster foster) {
+    foster.setStatus(FosterStatus.W_HANDLE.getInfo());
+    int res = fosterMapper.insert(foster);
+    return res>0?Result.success():Result.error("-1","添加失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/FosterController.java：updateById方法】
+/**
+ * 更新寄养记录
+ * 处理寄养状态变更和房间分配逻辑
+ * @param id 寄养记录ID
+ * @param foster 更新后的寄养信息
+ * @return 操作结果
+ */
+@Operation(summary = "根据id更新")
+@PutMapping("/{id}")
+@Transactional
+public Result<?> updateById(@PathVariable Integer id,@RequestBody Foster foster) {
+    boolean flag=true;
+    LOGGER.info("UPDATE FOLSTER:"+foster);
+    Foster old = fosterMapper.selectById(id);
+    flag = fosterMapper.updateById(foster)>0;
+    // 处理宠物领回逻辑：更新房间状态为空闲
+    if(foster.getStatus().equals(FosterStatus.END.getInfo())){
+        Room room = roomMapper.selectById(foster.getRoomId());
+        if (room != null) {
+            room.setStatus(RoomStatus.EMPTY.getInfo());
+            room.setAnimal(null);
+            flag = roomMapper.updateById(room)>0;
+        }
+        return flag?Result.success():Result.error("-1","更新失败");
+    }
+    // 处理房间分配逻辑：检查房间是否可用，更新房间状态
+    Room room = roomMapper.selectById(foster.getRoomId());
+    if (old.getRoomId()==null||!old.getRoomId().equals(foster.getRoomId())) {
+        LOGGER.info("ROOM "+room);
+        if(room!=null){
+            if(!room.getStatus().equals(RoomStatus.EMPTY.getInfo())){
+                return Result.error("-1","该房间已被占用！");
+            }
+            room.setStatus(RoomStatus.USING.getInfo());
+            room.setAnimal(foster.getName());
+            flag = roomMapper.updateById(room)>0;
+        }
+    }
+    return flag?Result.success():Result.error("-1","更新失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/FosterController.java：selectPage方法】
+/**
+ * 分页查询寄养记录
+ * 支持按宠物名称、用户ID和寄养状态筛选
+ * @param animalName 宠物名称，可选
+ * @param userId 用户ID，可选
+ * @param status 寄养状态，可选
+ * @param currentPage 当前页码，默认1
+ * @param size 每页记录数，默认10
+ * @return 分页查询结果
+ */
+@Operation(summary = "分页查询寄养记录")
+@GetMapping("/selectPage")
+public Result<?> selectPage(@RequestParam(defaultValue = "") String animalName,
+                            @RequestParam(defaultValue = "") Integer userId,
+                            @RequestParam(defaultValue = "") String status,
+                            @RequestParam(defaultValue = "1") Integer currentPage,
+                            @RequestParam(defaultValue = "10") Integer size) {
+    Page<Foster> page = new Page<>(currentPage, size);
+    Page<Foster> fosterPage = fosterMapper.selectByPage(status,animalName,userId,page);
+    LOGGER.info("SELECT PAGE:"+fosterPage.getRecords());
+    return Result.success(fosterPage);
+}
+
+【文件路径：pet/src/views/Foster.vue：fetchData方法】
+/**
+ * 获取寄养记录列表数据
+ * 该方法负责从后端获取分页寄养记录数据，并更新前端表格
+ * 支持按宠物名称、寄养状态和用户ID筛选
+ */
+fetchData() {
+    this.listLoading = true
+    Request.get("/foster/selectPage", {
+        params: {
+            userId: this.userInfo.role=='USER' ? this.userInfo.id : -1,
+            animalName: this.listQuery.animalName,
+            status: this.listQuery.status,
+            currentPage: this.listQuery.currentPage,
+            size: this.listQuery.pageSize,
+        }
+    }).then(response => {
+        const data = response.data;
+        if (response.code === '0') {
+            this.total = data.total
+            this.tableData = data.records
+        }
+    })
+    this.listLoading = false
+}
+
+【文件路径：pet/src/views/Foster.vue：handleGiveBack方法】
+/**
+ * 处理宠物领回操作
+ * @param {number} index - 记录在表格中的索引
+ * @param {object} row - 寄养记录对象
+ */
+handleGiveBack(index, row){
+    this.dialogForm = JSON.parse(JSON.stringify(row))
+    this.dialogForm.status = '已领回'
+    //确认领回对话框
+    this.$confirm('确认领回宠物？', '提示', {
+        confirmButtonText: '确认',
+        cancelButtonText: '取消',
+        type: 'warning'
+    }).then(() => {
+        Request.put("/foster/" + this.dialogForm.id, this.dialogForm).then(response => {
+                if (response.code == 0) {
+                    this.$message({
+                        showClose: true,
+                        message: '领回成功',
+                        type: 'success',
+                    });
+                    this.formVisibleEdit = false
+                    this.fetchData()
+                } else {
+                    this.$message({
+                        showClose: true,
+                        message: response.msg,
+                        type: 'error',
+                    });
+                }
+            });
+    }).catch(() => {
+        this.$message({
+            type: 'info',
+            message: '已取消'
+        });
+    });
+}
+
+【文件路径：pet/src/views/Foster.vue：handleOk方法】
+/**
+ * 处理寄养申请确认
+ * 为待处理的寄养申请分配房间
+ * @param {number} index - 记录在表格中的索引
+ * @param {object} row - 寄养记录对象
+ */
+handleOk(index, row){
+    this.loadRooms();
+    this.dialogForm = JSON.parse(JSON.stringify(row))
+    this.roomVisible=true
+}
+
+【文件路径：pet/src/views/Foster.vue：fosterSave方法】
+/**
+ * 保存寄养处理结果
+ * 分配房间并更新寄养状态为"寄养中"
+ */
+fosterSave(){
+    this.dialogForm.status = '寄养中'
+    Request.put("/foster/" + this.dialogForm.id, this.dialogForm).then(response => {
+        if (response.code == 0) {
+            this.$message({
+                showClose: true,
+                message: '分配成功',
+                type: 'success',
+            });
+            this.formVisibleEdit = false
+            this.fetchData()
+        } else {
+            this.$message({
+                showClose: true,
+                message: response.msg,
+                type: 'error',
+            });
+        }
+    });
+}
+
+【文件路径：pet/src/views/Foster.vue：loadRooms方法】
+/**
+ * 加载房间列表数据
+ * 获取所有房间信息，用于寄养分配
+ */
+loadRooms() {
+    Request.get('/room/selectAll').then(res => {
+        if (res.code === '0') {
+            // 获取所有房间数据
+            this.roomData = res.data;
+        } else {
+            this.$message.error(res.msg);
+        }
+    });
+}
+
+【文件路径：pet/src/components/front/fosterApply.vue：handleAdd方法】
+/**
+ * 处理用户提交寄养申请
+ * @param {string} formName - 表单的ref名称
+ */
+handleAdd(formName) {
+    this.dialogForm.userId=this.userInfo.id
+    this.$refs[formName].validate(valid => {
+        if (valid) {
+            Request.post("/foster", this.dialogForm).then(response => {
+                if (response.code == 0) {
+                    this.$message({
+                        showClose: true,
+                        message: '申请寄养成功',
+                        type: 'success',
+                    });
+                    this.fetchData()
+                } else {
+                    this.$message({
+                        showClose: true,
+                        message: response.msg,
+                        type: 'error',
+                    });
+                }
+            });
+            this.formVisibleAdd = false
+            return true;
+        } else {
+            this.isSubmit = false
+            return false
+        }
+    })
+}
+
+【文件路径：pet/src/views/Foster.vue：exportTable方法】
+/**
+ * 导出表格数据为指定格式的文件
+ * @param {string} type - 导出文件类型，如'xlsx'、'csv'、'txt'
+ */
+exportTable(type) {
+  if (this.tableData.length) {
+    const params = {
+      header: ['序号', '用户', '宠物昵称', '寄养时间', '寄养天数', '寄养状态', '寄养房间'],
+      key: ['id', 'userName', 'name', 'time', 'days','status', 'roomName'],
+      data: this.tableData.map(item => {
+        return {
+          id: item.id,
+          userName: item.userName,
+          name: item.name,
+          time: item.time,
+          days: item.days,
+          status: item.status,
+          roomName: item.roomName
+        }
+      }),
+      autoWidth: true,
+      fileName: '寄养信息表',
+      bookType: type
+    }
+    excel.exportDataToExcel(params)
+    this.exportVisible = false
+  }
+}
+
+功能实现细节
+1. 寄养申请表单设计
+   - 表单采用Element UI的Form组件，包含宠物昵称、寄养时间和寄养天数字段
+   - 所有字段均设置了必填验证规则，确保数据完整性
+   - 宠物昵称字段使用文本输入框，限制最大长度为50个字符
+   - 寄养时间字段使用日期选择器(el-date-picker)，默认格式为"YYYY-MM-DD"
+   - 寄养天数字段使用数字输入框，设置type="number"属性确保输入为数字
+   - 表单布局采用垂直排列，标签与输入框对齐，确保界面整洁
+   - 表单底部设置"取消"和"确定"按钮，用户可中断或完成操作
+   - 提交按钮使用primary类型，突出主操作，提升用户体验
+   - 表单提交前进行客户端验证，确保所有必填字段已填写且格式正确
+   - 验证失败时在字段下方显示红色错误提示，指导用户修正
+   - 提交成功后自动关闭表单对话框，并显示成功提示
+
+2. 寄养记录列表设计
+   - 使用Element UI的Table组件展示寄养记录，支持分页
+   - 表格列包括：用户、宠物昵称、寄养时间、寄养天数、寄养状态和寄养房间
+   - 对管理员显示操作列，包含修改、处理、删除和领回等操作按钮
+   - 操作按钮根据记录状态动态显示，如"待处理"状态显示"去处理"按钮
+   - 表格支持按宠物昵称和寄养状态筛选，提高数据查找效率
+   - 表格头部设置搜索区域，可输入宠物昵称进行模糊查询
+   - 状态筛选使用下拉选择框，包含所有可能的寄养状态
+   - 查询和重置按钮位于搜索区域，方便用户操作
+   - 表格数据加载时显示加载动画，提升用户体验
+   - 表格为空时显示"暂无数据"的提示信息
+   - 表格底部设置分页控件，支持页码导航和每页记录数调整
+
+3. 房间分配功能
+   - 管理员处理寄养申请时，系统自动加载所有房间信息
+   - 使用下拉选择框(el-select)展示可用房间供管理员选择
+   - 已被占用的房间在选择框中显示为禁用状态，防止误选
+   - 房间分配完成后系统自动更新寄养记录和房间状态
+   - 更新操作使用事务处理，确保数据一致性
+   - 分配房间前系统会再次检查房间是否可用，避免并发操作导致的冲突
+   - 分配失败时显示具体错误信息，如"该房间已被占用"
+   - 分配成功后自动刷新寄养记录列表，显示最新状态
+   - 用户可在个人寄养记录中看到分配的房间信息
+
+4. 宠物领回功能
+   - 管理员处理宠物领回时，系统提供一键领回功能
+   - 领回操作需要二次确认，防止误操作
+   - 确认后系统自动更新寄养记录状态为"已领回"
+   - 同时更新关联房间状态为"闲置"并清空宠物信息
+   - 更新操作使用事务处理，确保数据一致性
+   - 领回成功后自动刷新寄养记录列表，反映最新状态
+   - 被释放的房间可立即被分配给其他寄养申请
+   - 领回操作日志记录详细信息，便于后续查询和审计
+
+5. 权限控制实现
+   - 系统基于角色实现权限控制，区分普通用户和管理员
+   - 普通用户权限：
+     * 提交寄养申请
+     * 查看自己的寄养记录
+     * 无法修改、删除记录或处理申请
+   - 管理员权限：
+     * 查看所有用户的寄养记录
+     * 处理寄养申请，分配房间
+     * 修改寄养信息
+     * 处理宠物领回
+     * 删除已完成的寄养记录
+     * 导出寄养数据
+   - 前端通过条件渲染控制界面元素显示，如`v-if="userInfo.role!='USER'"`
+   - 后端API接口也进行权限验证，防止越权操作
+   - 查询寄养记录时，普通用户只能查询自己的记录，实现方式为传递userId参数
+   - 关键操作如处理申请、领回宠物等需要管理员权限
+   - 敏感操作如删除记录增加额外验证，提高系统安全性
+
+6. 数据导出功能
+   - 管理员可导出当前筛选条件下的寄养记录
+   - 支持Excel、CSV和TXT三种格式，满足不同需求
+   - 导出前显示格式选择对话框，用户可选择所需格式
+   - 导出数据包括寄养记录的所有关键字段
+   - 导出文件自动设置合适的文件名和列宽
+   - 导出过程在前端完成，不增加服务器负担
+   - 导出完成后文件自动下载到本地，便于保存和分享
+   - 导出对话框自动关闭，提升用户体验
+   - 导出功能对普通用户不可见，实现权限控制
+
+7. 寄养状态管理
+   - 系统定义三种寄养状态："待处理"、"寄养中"和"已领回"
+   - 状态转换路径：待处理 -> 寄养中 -> 已领回
+   - 新创建的寄养申请自动设置为"待处理"状态
+   - 分配房间后状态更新为"寄养中"
+   - 宠物领回后状态更新为"已领回"
+   - 不同状态下显示不同的操作按钮，引导用户下一步操作
+   - 状态变更时自动更新相关联的房间状态，保持数据一致性
+   - 状态变更操作使用事务处理，确保原子性
+   - 状态变更记录详细日志，便于追踪和审计
+
+8. 错误处理机制
+   - 表单验证确保输入数据有效性，防止无效数据提交
+   - API请求错误统一处理，显示友好的错误提示
+   - 房间分配冲突检测，防止将已占用房间再次分配
+   - 并发操作处理，确保数据一致性
+   - 事务回滚机制，处理寄养状态和房间状态更新失败的情况
+   - 网络错误处理，请求超时或失败时显示适当提示
+   - 日志记录系统运行状态和错误信息，便于排查问题
+   - 用户友好的错误提示，使用户理解发生了什么并知道如何解决
+
+与其他模块的交互
+1. 与用户模块交互
+   - 寄养模块需从用户模块获取用户信息，如用户ID、用户名等
+   - 寄养记录关联用户ID，建立用户与寄养记录的关系
+   - 寄养列表展示需要显示用户名称，通过关联查询获取
+   - 权限控制基于用户角色，区分普通用户和管理员权限
+   - 用户登录后可查看个人寄养记录，基于用户身份过滤数据
+   - 寄养申请自动关联当前登录用户，简化操作流程
+   - 用户信息变更时，寄养记录中的用户名称也应同步更新
+   - 用户删除时，系统需考虑关联寄养记录的处理策略
+
+2. 与宠物档案模块交互
+   - 理想情况下，寄养宠物应从用户的宠物档案中选择
+   - 寄养记录可关联宠物ID，建立与宠物档案的关系
+   - 宠物档案中可展示寄养历史记录，提供完整的宠物信息
+   - 寄养申请表单可集成宠物选择功能，提升用户体验
+   - 宠物健康状况可能影响寄养决策，需考虑健康检查要求
+   - 宠物特殊需求(如饮食、药物)可从宠物档案获取，确保寄养期间得到适当照顾
+   - 寄养结束后，宠物档案可更新最近寄养信息
+   - 宠物档案可记录寄养期间的健康变化和特殊情况
+
+3. 与财务模块交互
+   - 寄养服务需计算费用，可能基于寄养天数和宠物类型
+   - 寄养申请处理完成后可生成账单记录，传递给财务模块
+   - 领回宠物时可能需检查付款状态，确保费用已结清
+   - 寄养记录可关联支付信息，形成完整的业务闭环
+   - 寄养数据可用于财务统计和报表生成，分析业务收益
+   - 优惠活动或会员折扣可能影响寄养定价，需与会员系统协同
+   - 长期寄养可能有特殊计费规则，需设计灵活的费用计算方式
+   - 退款场景(如提前领回)需与财务模块协调处理
+
+4. 与消息通知模块交互
+   - 寄养状态变更时可触发消息通知，如短信、邮件或应用内通知
+   - 寄养申请提交成功后，通知用户申请已受理
+   - 寄养申请处理完成后，通知用户房间分配结果
+   - 寄养即将到期时，可发送提醒通知
+   - 宠物领回后，可发送服务评价邀请
+   - 系统异常情况(如房间分配失败)需通知管理员处理
+   - 特殊情况(如宠物健康问题)可触发紧急通知
+   - 营销活动或优惠信息可向有寄养历史的用户推送
+
+5. 与统计报表模块交互
+   - 寄养数据是重要的业务统计来源，可分析经营状况
+   - 统计维度可包括：寄养量、平均寄养天数、房间使用率等
+   - 可分析寄养高峰期，优化房间资源和人员安排
+   - 用户寄养频率和习惯分析，可用于个性化营销
+   - 不同状态寄养记录的数量分布，监控业务健康度
+   - 房间使用情况统计，指导房间资源扩展决策
+   - 寄养服务收入统计，评估业务盈利能力
+   - 数据可视化展示关键业务指标，辅助管理决策 
+
+API接口文档
+1. 房间管理接口
+   1.1 添加房间
+   - URL: `/room`
+   - 方法: POST
+   - 参数:
+     ```
+     {
+       "name": "房间名称（必填）"
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+   - 错误响应:
+     ```
+     {
+       "code": "-1",
+       "msg": "房间名称已存在，请使用其他名称。",
+       "data": null
+     }
+     ```
+
+   1.2 获取房间列表（分页）
+   - URL: `/room/selectPage`
+   - 方法: GET
+   - 参数:
+     ```
+     name: 房间名称（可选，精确匹配）
+     pageNum: 当前页码，默认1
+     pageSize: 每页记录数，默认10
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "records": [
+           {
+             "id": 1,
+             "name": "豪华套房A",
+             "status": "闲置",
+             "animal": null
+           },
+           // 更多记录...
+         ],
+         "total": 25,
+         "size": 10,
+         "current": 1,
+         "pages": 3
+       }
+     }
+     ```
+
+   1.3 删除房间
+   - URL: `/room/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.4 批量删除房间
+   - URL: `/room/deleteBatch`
+   - 方法: DELETE
+   - 参数: `ids=1,2,3`（URL查询参数，多个ID用逗号分隔）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.5 更新房间信息
+   - URL: `/room/{id}`
+   - 方法: PUT
+   - 参数:
+     ```
+     {
+       "id": 1,
+       "name": "豪华套房A-修改",
+       "status": "闲置",
+       "animal": null
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.6 获取所有房间（不分页）
+   - URL: `/room/selectAll`
+   - 方法: GET
+   - 参数: 无
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": [
+         {
+           "id": 1,
+           "name": "豪华套房A",
+           "status": "闲置",
+           "animal": null
+         },
+         // 更多记录...
+       ]
+     }
+     ```
+
+2. 寄养管理接口
+   2.1 提交寄养申请
+   - URL: `/foster`
+   - 方法: POST
+   - 参数:
+     ```
+     {
+       "userId": 1,
+       "name": "旺财",
+       "time": "2023-05-15",
+       "days": 7
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.2 获取寄养记录列表（分页）
+   - URL: `/foster/selectPage`
+   - 方法: GET
+   - 参数:
+     ```
+     animalName: 宠物名称（可选，模糊匹配）
+     userId: 用户ID（可选，精确匹配）
+     status: 寄养状态（可选，精确匹配）
+     currentPage: 当前页码，默认1
+     size: 每页记录数，默认10
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "records": [
+           {
+             "id": 1,
+             "userId": 1,
+             "name": "旺财",
+             "time": "2023-05-15",
+             "days": 7,
+             "status": "寄养中",
+             "roomId": 3,
+             "userName": "张三",
+             "roomName": "豪华套房C"
+           },
+           // 更多记录...
+         ],
+         "total": 18,
+         "size": 10,
+         "current": 1,
+         "pages": 2
+       }
+     }
+     ```
+
+   2.3 更新寄养记录
+   - URL: `/foster/{id}`
+   - 方法: PUT
+   - 参数:
+     ```
+     {
+       "id": 1,
+       "userId": 1,
+       "name": "旺财",
+       "time": "2023-05-15",
+       "days": 10,
+       "status": "寄养中",
+       "roomId": 3
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+   - 错误响应:
+     ```
+     {
+       "code": "-1",
+       "msg": "该房间已被占用！",
+       "data": null
+     }
+     ```
+
+   2.4 删除寄养记录
+   - URL: `/foster/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.5 批量删除寄养记录
+   - URL: `/foster/deleteBatch`
+   - 方法: DELETE
+   - 参数: `ids=1,2,3`（URL查询参数，多个ID用逗号分隔）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.6 获取所有寄养记录（不分页）
+   - URL: `/foster/selectAll`
+   - 方法: GET
+   - 参数: 无
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": [
+         {
+           "id": 1,
+           "userId": 1,
+           "name": "旺财",
+           "time": "2023-05-15",
+           "days": 7,
+           "status": "寄养中",
+           "roomId": 3,
+           "userName": "张三",
+           "roomName": "豪华套房C"
+         },
+         // 更多记录...
+       ]
+     }
+     ```
+
+3. 接口安全控制
+   - 所有接口使用统一的权限验证机制
+   - 查询类接口允许普通用户和管理员访问，但普通用户只能查询自己的数据
+   - 修改类接口(add, update, delete)需要相应权限
+   - 房间管理接口仅允许管理员访问
+   - 寄养申请添加接口允许普通用户访问
+   - 寄养状态更新接口仅允许管理员访问
+   - 寄养记录删除接口仅允许管理员访问
+   - 所有请求参数进行严格验证，防止恶意数据
+   - 敏感操作记录审计日志，确保可追溯性
+
+业务流程详解
+1. 寄养服务完整流程
+   - 用户在线提交寄养申请，填写宠物信息、寄养时间和天数
+   - 系统自动记录申请信息，设置状态为"待处理"
+   - 管理员查看待处理的寄养申请
+   - 管理员为宠物分配合适的房间，系统检查房间可用性
+   - 分配成功后，系统更新寄养状态为"寄养中"，同时更新房间状态为"使用中"
+   - 用户可随时查看寄养状态和房间信息
+   - 寄养期满或用户提前取回宠物时，管理员执行领回处理
+   - 系统更新寄养状态为"已领回"，同时释放房间资源
+   - 管理员可根据需要删除已完成的寄养记录，或保留作为历史记录
+   - 系统可生成寄养业务统计报表，分析经营状况
+
+2. 房间资源管理流程
+   - 管理员维护系统中的房间资源，可增加、修改和删除房间
+   - 新增房间时，系统验证房间名称唯一性
+   - 房间状态分为"闲置"和"使用中"两种
+   - 闲置房间可被分配给寄养申请
+   - 使用中的房间显示当前入住的宠物信息
+   - 宠物领回后，房间状态自动恢复为"闲置"
+   - 删除房间前，系统检查房间是否处于使用中，防止误操作
+   - 管理员可查看房间使用率统计，优化资源分配
+   - 房间资源不足时，系统提示管理员考虑添加新房间
+
+3. 寄养状态转换逻辑
+   - 寄养申请提交时，初始状态为"待处理"
+   - 房间分配成功后，状态转换为"寄养中"
+   - 宠物领回后，状态转换为"已领回"
+   - 状态转换是单向的，不允许回退
+   - 状态转换由管理员通过系统操作触发
+   - 每次状态变更，系统都会同步更新相关联的房间状态
+   - 状态转换使用事务处理，确保数据一致性
+   - 状态变更记录详细日志，便于追溯和审计
+   - 系统定期检查长期未变更状态的记录，提醒管理员处理
+
+4. 寄养记录管理策略
+   - 普通用户只能查看自己的寄养记录
+   - 管理员可查看和操作所有用户的寄养记录
+   - 系统支持按多种条件筛选寄养记录
+   - "已领回"状态的记录可以被删除，其他状态不允许删除
+   - 删除操作需要二次确认，防止误操作
+   - 可通过批量操作一次删除多条符合条件的记录
+   - 系统提供数据导出功能，支持多种格式导出
+   - 导出数据可用于备份、报表生成和数据分析
+   - 历史记录保留策略可根据业务需求配置
+
+5. 权限控制策略
+   - 基于角色的权限控制，区分管理员和普通用户
+   - 权限控制在前端和后端双重实现，确保安全性
+   - 前端通过条件渲染控制界面元素显示
+   - 后端通过拦截器或注解进行权限验证
+   - 普通用户的数据访问自动过滤，只能看到自己的数据
+   - 关键操作需要适当的权限才能执行
+   - 越权访问自动拦截并记录日志
+   - 系统记录用户操作日志，便于审计和追溯
+   - 敏感操作可能需要二次确认或更高级别权限
+
+实现技术详解
+1. 前端技术栈
+   - 框架：Vue.js 2.x - 用于构建用户界面
+   - UI组件库：Element UI - 提供丰富的UI组件和样式
+   - HTTP客户端：axios的封装 (Request.js) - 处理API请求和响应
+   - 表单验证：Element UI内置验证 - 确保数据有效性
+   - 数据导出：自定义excel.js - 支持多种格式导出
+   - 状态管理：组件内部状态为主 - 通过props和events通信
+   - 路由管理：Vue Router - 控制页面跳转和权限
+   - 组件开发：单文件组件 - .vue文件组织代码结构
+   - 响应式设计：CSS媒体查询 - 适配不同屏幕尺寸
+   - 模块化开发：ES6模块规范 - 提高代码组织和复用性
+
+2. 后端技术栈
+   - 框架：Spring Boot - 简化Java应用开发
+   - ORM框架：MyBatis-Plus - 简化数据库操作
+   - 数据库：MySQL - 可靠的关系型数据库
+   - API文档：Swagger/OpenAPI - 自动生成接口文档
+   - 日志框架：SLF4J + Logback - 统一日志处理
+   - 工具库：Lombok - 减少模板代码
+   - 数据验证：内置验证逻辑 - 参数校验
+   - 返回值封装：Result类 - 统一API响应格式
+   - 异常处理：统一异常处理机制 - 转换为友好响应
+   - 事务管理：Spring声明式事务 - 确保数据一致性
+
+3. 数据交互模式
+   - RESTful API设计：符合HTTP方法语义
+   - JSON数据交换：前后端数据格式统一
+   - 分页查询：统一的分页参数和返回格式
+   - 条件过滤：支持多字段组合查询
+   - 批量操作：支持多记录的批量处理
+   - 错误处理：统一的错误码和错误消息
+   - 数据验证：前后端双重验证确保数据安全
+   - 状态管理：前端组件状态与后端数据同步
+   - 实时刷新：操作完成后自动刷新数据
+
+4. 寄养状态管理实现
+   - 使用枚举类定义寄养状态，确保类型安全
+   - 状态转换逻辑在后端集中处理，确保一致性
+   - 状态变更和房间状态更新使用事务管理，确保原子性
+   - 前端根据当前状态动态显示不同的操作按钮
+   - 使用不同的颜色或图标直观表示不同状态
+   - 状态变更前进行业务规则验证，如检查房间可用性
+   - 状态变更成功后自动刷新前端视图，保持数据一致
+   - 记录状态变更历史，支持审计和问题追踪
+
+5. 房间分配算法
+   - 获取所有"闲置"状态的房间作为可选项
+   - 已被占用的房间在选择框中禁用，防止误选
+   - 分配前再次验证房间状态，防止并发操作冲突
+   - 房间分配和状态更新在一个事务中完成，确保数据一致性
+   - 房间状态变更包括：状态从"闲置"变为"使用中"，同时记录入住宠物信息
+   - 分配失败时提供明确的错误信息，如"该房间已被占用"
+   - 可以考虑智能推荐算法，如根据宠物大小推荐合适房间
+   - 房间使用率过高时，系统可提示管理员考虑扩充房间资源
+
+6. 数据导出实现
+   - 使用excel.js库处理导出功能，支持多种格式
+   - 导出数据源为当前查询条件下的寄养记录
+   - 支持Excel、CSV和TXT三种格式，满足不同需求
+   - 导出表头和字段映射在代码中明确定义
+   - 数据处理时进行必要的格式转换，确保导出内容正确
+   - 导出完成后自动触发浏览器下载
+   - 导出过程在前端完成，不增加服务器负担
+   - 导出功能仅对管理员开放，通过权限控制实现
+
+7. 事务处理机制
+   - 使用Spring声明式事务管理，通过@Transactional注解实现
+   - 关键业务逻辑如状态更新、房间分配都在事务中执行
+   - 事务回滚机制确保数据一致性，一旦出错自动撤销所有更改
+   - 事务隔离级别设置适当，避免并发操作问题
+   - 长事务拆分为多个短事务，提高系统性能
+   - 关键操作日志记录也纳入事务管理，确保日志与业务操作同步
+   - 系统监控事务执行情况，及时发现和解决性能瓶颈
+   - 开发环境和测试环境启用事务日志，便于问题排查
+
+8. 安全实现措施
+   - 输入验证：前后端双重验证，防止无效数据和注入攻击
+   - 权限控制：基于角色的访问控制，确保数据安全
+   - 数据过滤：普通用户只能访问自己的数据
+   - 敏感操作保护：关键操作需要管理员权限，并可能需要二次确认
+   - 日志审计：记录关键操作，便于追溯责任
+   - 事务完整性：使用事务确保数据一致性
+   - 错误处理：友好的错误提示，不泄露系统实现细节
+   - 并发控制：防止资源竞争导致的数据不一致
+
+系统架构设计
+1. 总体架构
+   - 采用前后端分离架构，前端负责界面展示和用户交互，后端负责业务逻辑和数据处理
+   - 前端使用Vue.js框架构建单页应用(SPA)，后端使用Spring Boot构建RESTful API
+   - 数据持久层使用MyBatis-Plus，简化数据库操作和提高开发效率
+   - 系统分为用户前台和管理后台两大部分，共享同一套API和数据库
+   - 寄养模块作为核心业务模块，与用户、宠物等基础模块紧密集成
+   - 统一的权限控制体系，确保数据安全和访问控制
+   - 响应式设计，适配不同终端设备，提供一致的用户体验
+
+2. 层次架构
+   - 展示层：Vue.js组件、Element UI、路由和状态管理
+   - 控制层：Spring Boot控制器，处理HTTP请求和响应
+   - 服务层：业务逻辑处理，实现核心功能
+   - 数据访问层：MyBatis-Plus Mapper，处理数据库操作
+   - 数据库层：MySQL数据库，存储系统数据
+   - 跨层次组件：日志、异常处理、安全控制、事务管理
+
+3. 数据流设计
+   - 寄养申请流程：
+     * 用户通过前端表单提交寄养申请
+     * 前端验证数据后发送POST请求到后端
+     * 控制器接收请求并验证参数
+     * 服务层处理业务逻辑，设置初始状态为"待处理"
+     * 数据访问层将数据存入数据库
+     * 返回操作结果给前端
+     * 前端更新视图状态，显示成功提示
+   
+   - 寄养处理流程：
+     * 管理员查看寄养申请列表
+     * 点击"去处理"按钮，前端加载房间列表
+     * 管理员选择房间后提交
+     * 前端发送PUT请求更新寄养记录
+     * 后端在事务中更新寄养状态和房间状态
+     * 返回操作结果给前端
+     * 前端刷新寄养列表，显示最新状态
+
+4. 系统扩展性设计
+   - 组件化架构，便于功能扩展
+   - 统一的数据访问接口，支持不同数据源
+   - 模块化业务逻辑，便于新增业务功能
+   - 统一的错误处理和日志机制，便于维护
+   - API版本控制，支持接口平滑升级
+   - 可配置的参数设置，便于运行时调整
+   - 插件化设计，支持功能的动态加载和卸载
+

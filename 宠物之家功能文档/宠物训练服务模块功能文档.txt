@@ -1,0 +1,1251 @@
+宠物训练服务模块功能文档
+
+数据库字段设计
+
+训练名称表(training_names)：
+id：整型，自增主键，训练名称唯一标识，索引字段，非空约束，使用IDENTITY特性自动增长，作为主键索引提升查询性能
+name：字符串，训练名称，VARCHAR(255)类型，不允许为空(NOT NULL)，用于展示和搜索，建立普通索引加速按名称查询
+description：字符串，训练描述，TEXT类型，允许为空，详细介绍训练的特点、用途和内容等信息
+
+训练名称表索引设计：
+PRIMARY KEY(id)：聚集索引，提升按ID查询和排序的性能
+INDEX idx_training_name(name)：普通索引，提升按训练名称进行模糊查询的性能
+
+宠物训练服务表(pet_training_services)：
+id：整型，自增主键，服务的唯一标识符，索引字段，非空约束，使用IDENTITY特性自动增长
+petName：字符串，宠物名称，VARCHAR(255)类型，不允许为空，标识接受训练的宠物
+serviceType：字符串，训练服务的类型，VARCHAR(255)类型，不允许为空，关联training_names表的name字段
+endDate：日期类型，训练服务预计结束的日期，可以为空，DATE类型，记录训练计划的预期完成时间
+trainingLevel：字符串，训练的级别，VARCHAR(100)类型，标识训练的难度等级，如"初级"、"中级"、"高级"
+trainingGoals：字符串，训练的目标或期望结果，TEXT类型，记录训练需要达到的具体目标
+completionStatus：字符串，训练完成的状态，VARCHAR(50)类型，如"完成"、"进行中"、"未开始"等
+userName：字符串，用户姓名，VARCHAR(100)类型，不允许为空，关联用户表的username字段
+
+宠物训练服务表索引设计：
+PRIMARY KEY(id)：聚集索引，提升按ID查询和排序的性能
+INDEX idx_user_name(userName)：普通索引，提升按用户名查询的性能
+INDEX idx_service_type(serviceType)：普通索引，提升按训练类型查询的性能
+INDEX idx_completion_status(completionStatus)：普通索引，提升按完成状态查询的性能
+
+数据安全考虑：
+所有字符串类型字段在应用层进行输入验证和转义处理，防止SQL注入和XSS攻击
+涉及用户个人信息的字段（如userName）应考虑加密或脱敏处理
+重要操作如状态变更应记录审计日志，确保数据可追溯
+
+数据库表性能优化：
+适当冗余部分字段避免过多联表查询，如在pet_training_services表中存储userName而非仅存储userId
+建立合适的复合索引提升复杂查询性能，如(userName, serviceType)
+定期对表进行维护和优化，包括碎片整理和统计信息更新
+大数据量场景考虑分表策略，如按时间周期或用户ID范围分表
+
+实体类定义
+
+训练名称实体类核心属性及注解详解：
+【文件路径：com.example.petback.entity.TrainingName】
+
+@TableName("training_names")
+// 指定实体类对应的数据库表名，确保ORM框架能正确映射到数据库表
+public class TrainingName {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    // @Id与@GeneratedValue注解组合指定主键字段和生成策略
+    // GenerationType.IDENTITY表示使用数据库自增长特性生成主键值
+    @Schema(description = "训练ID")
+    // @Schema注解用于生成API文档，description属性提供字段说明
+    private Integer id;              // 自增主键，唯一标识训练名称
+    // Integer类型对应数据库INT类型，可以为null
+    // 但主键不允许为null，使用包装类便于判断是否已赋值
+
+    @Schema(description = "训练名称")
+    // 训练名称字段描述，用于API文档生成
+    private String name;             // 训练名称，前端显示和查询使用
+    // String类型对应数据库VARCHAR类型，存储可变长度字符串
+
+    @Schema(description = "训练描述")
+    // 训练描述字段说明，API文档使用
+    private String description;      // 训练的详细描述
+    // String类型对应数据库TEXT类型，存储长文本内容
+}
+
+// 实体类中未显示的其他方法和成员
+// 1. 全参构造函数：@AllArgsConstructor提供，用于创建包含所有字段的对象实例
+// 2. 无参构造函数：@NoArgsConstructor提供，用于ORM框架创建对象实例
+// 3. Getter/Setter方法：@Data注解提供，用于属性访问和修改
+// 4. toString方法：@Data注解提供，用于对象字符串表示
+// 5. equals/hashCode方法：@Data注解提供，用于对象比较和哈希计算
+
+宠物训练服务实体类核心属性及注解详解：
+【文件路径：com.example.petback.entity.PetTrainingService】
+
+@Entity
+// @Entity注解标记此类为JPA实体，映射到数据库表
+@TableName("pet_training_services")
+// 指定MyBatis-Plus映射的表名
+@Data
+// @Data是Lombok注解，自动生成getter、setter、equals、hashCode和toString方法
+@NoArgsConstructor
+// 生成无参构造函数
+@AllArgsConstructor
+// 生成包含所有参数的构造函数
+public class PetTrainingService {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    // 主键生成策略，使用数据库自增功能
+    @Schema(description = "服务的唯一标识符，自动递增")
+    // API文档注解，描述字段用途
+    private Integer id;              // 服务ID，主键
+
+    @Schema(description = "宠物")
+    // 描述宠物名称字段
+    private String petName;          // 宠物名称
+    // 存储接受训练的宠物名称
+
+    @Schema(description = "训练服务的类型")
+    // 描述训练类型字段
+    private String serviceType;      // 训练服务类型
+    // 如"基础服从训练"、"特殊技能训练"等
+
+    @Schema(description = "训练服务预计结束的日期，可以为空")
+    // 描述结束日期字段，标明可为空
+    private LocalDate endDate;       // 预计结束日期
+    // LocalDate类型对应数据库DATE类型，仅包含日期不包含时间
+
+    @Schema(description = "训练的级别")
+    // 描述训练级别字段
+    private String trainingLevel;    // 训练级别
+    // 如"初级"、"中级"、"高级"等
+
+    @Schema(description = "训练的目标或期望结果")
+    // 描述训练目标字段
+    private String trainingGoals;    // 训练目标
+    // 详细描述期望达到的训练效果
+
+    @Schema(description = "训练完成的状态，如"完成"、"进行中"、"未开始"等")
+    // 描述完成状态字段，列举可能的值
+    private String completionStatus; // 完成状态
+    // 记录当前训练进度状态
+
+    @Schema(description = "用户姓名")
+    // 描述用户姓名字段
+    private String userName;         // 用户姓名
+    // 关联用户表，记录训练服务属于哪个用户
+}
+
+实体类中的设计考虑：
+1. 使用了JPA和MyBatis-Plus的双重注解，支持混合使用两种ORM框架
+2. Lombok注解减少模板代码，提高开发效率
+3. Schema注解提供完整的API文档支持
+4. 字段类型选择合理，如使用LocalDate而非java.util.Date，符合现代Java开发实践
+5. 属性命名规范清晰，符合Java驼峰命名约定
+6. 通过外键关系隐式表达了训练名称与训练服务之间的关联
+7. completionStatus字段使用字符串而非枚举，提供更灵活的状态表达
+8. 实体类字段与数据库表字段一一对应，避免混淆
+
+MyBatis Mapper接口设计：
+【文件路径：com.example.petback.mapper.TrainingNameMapper】
+
+@Mapper
+// @Mapper注解标识这是一个MyBatis的Mapper接口，Spring会自动扫描并创建实现
+public interface TrainingNameMapper extends BaseMapper<TrainingName> {
+}
+// 继承BaseMapper接口，自动获取基础的CRUD方法，无需手动编写SQL
+
+【文件路径：com.example.petback.mapper.PetTrainingServiceMapper】
+
+@Mapper
+// 同样标识为MyBatis的Mapper接口
+public interface PetTrainingServiceMapper extends BaseMapper<PetTrainingService> {
+}
+// 同样继承BaseMapper获取基础CRUD功能
+
+Mapper设计考虑：
+1. 使用MyBatis-Plus的BaseMapper接口，大幅减少需要手写的SQL代码
+2. 接口设计简洁明了，职责单一
+3. 扩展性良好，若需自定义复杂查询，可以在接口中添加方法并在XML中提供SQL实现
+4. 无需编写实现类，由MyBatis在运行时动态生成代理实现类
+5. 支持泛型参数，类型安全的方法调用
+6. 与Spring框架无缝集成，支持依赖注入
+
+宠物训练服务管理功能
+
+功能概述
+宠物训练服务管理功能提供了训练名称管理以及宠物训练服务的全生命周期管理，包括添加、修改、删除和查询等基本管理功能，支持批量操作和条件筛选。该功能分为两个主要部分：训练名称管理(TrainingName)和训练服务管理(PetTrainingService)。管理员可以通过训练名称模块定义各种训练课程，然后在训练服务模块中为用户的宠物安排具体的训练计划并跟踪训练进度。
+
+系统通过精细的权限控制确保只有管理员能够添加和管理训练名称，而训练服务则根据用户角色提供不同的操作权限。普通用户可以申请训练服务并查看自己宠物的训练状态，而管理员可以管理所有用户的训练服务，包括更新训练进度、标记完成状态等。
+
+该功能模块采用前后端分离架构，前端使用Vue.js框架和Element UI组件库，后端采用Spring Boot和MyBatis Plus框架，实现了高度的可维护性和可扩展性。前端页面通过API接口与后端进行数据交互，实现了从训练名称的定义到训练服务的全流程管理。
+
+为了满足不同场景的数据管理需求，系统支持多种格式的数据导出功能，可将训练名称数据以Excel、CSV或TXT格式导出，便于离线分析和数据备份。整个功能模块的设计遵循了业务逻辑清晰、用户体验友好、系统性能优异的原则，成为整个宠物平台的重要组成部分。
+
+实现流程
+1. 训练名称管理流程
+   - 管理员登录系统，访问训练名称管理页面(TrainingName.vue)
+   - 系统验证用户身份并检查用户角色权限(必须为ADMIN或SUPER_ADMIN)
+   - 页面初始化时加载默认查询条件下的训练名称列表，调用后端分页接口
+   - 管理员可根据训练名称进行搜索查询，输入搜索条件后触发查询请求
+   - 管理员点击"添加训练名称"按钮，打开添加对话框，填写训练名称和描述并提交
+   - 添加训练名称时，系统首先验证表单数据有效性，包括名称必须填写等
+   - 成功添加训练名称后，系统自动刷新训练名称列表，显示最新数据
+   - 管理员可点击列表中的"编辑"按钮，打开编辑对话框，修改训练名称和描述
+   - 管理员可点击"删除"按钮删除单个训练名称，或选择多个训练名称后进行批量删除
+   - 删除操作执行前系统会弹出确认对话框，防止误操作
+   - 管理员可点击"导出数据"按钮，选择导出格式后导出当前筛选条件下的训练名称数据
+
+2. 宠物训练服务管理流程
+   - 管理员或普通用户登录系统，访问训练服务管理页面(Training.vue)
+   - 系统根据用户角色决定页面显示的数据范围和操作权限
+   - 页面初始化时加载训练服务列表，管理员可查看所有用户的训练服务，普通用户只能查看自己的服务
+   - 用户可根据训练服务类型进行筛选查询
+   - 对于管理员，系统提供编辑、删除、开始训练和完成训练等操作按钮
+   - 对于"未开始"状态的训练服务，管理员可点击"开始训练"按钮将状态更改为"训练中"
+   - 对于"训练中"状态的训练服务，管理员可点击"训练结束"按钮将状态更改为"完成"
+   - 对于"完成"状态的训练服务，管理员可以删除该记录
+   - 管理员可点击"编辑"按钮修改训练服务的详细信息，包括宠物名称、训练类型、训练级别等
+   - 系统提供分页功能，支持大量训练服务数据的高效浏览
+
+3. 宠物训练服务申请流程(前台用户)
+   - 普通用户登录系统，在前台页面找到训练服务申请入口
+   - 用户点击"申请训练服务"按钮，打开申请表单对话框(trainingApply.vue)
+   - 用户填写宠物名称、选择训练服务类型、预计结束日期、训练级别和训练目标等信息
+   - 系统验证表单数据，确保必填字段已填写且格式正确，如预计结束日期必须晚于当前日期
+   - 用户提交申请表单，系统创建新的训练服务记录，状态默认设置为"未开始"
+   - 系统显示申请成功的消息提示，用户可在训练服务管理页面查看申请的服务记录
+   - 管理员将在后台看到新申请的训练服务，并可进行后续处理 
+
+关键代码示例
+【文件路径：pet/src/views/TrainingName.vue：fetchData方法】
+/**
+ * 获取训练名称列表数据
+ * 该方法负责从后端获取分页训练名称数据，并更新前端表格
+ * 支持按训练名称的模糊查询
+ */
+fetchData() {
+    this.listLoading = true
+    Request.get("/trainingName/selectPage", {
+        params: {
+            name: this.listQuery.name,       // 训练名称关键字，用于模糊查询
+            pageNum: this.listQuery.currentPage,  // 当前页码
+            size: this.listQuery.pageSize,   // 每页记录数
+        }
+    }).then(response => {
+        const data = response.data;
+        if (response.code === '0') {
+            this.total = data.total     // 设置总记录数，用于分页控件
+            this.tableData = data.records  // 设置表格数据
+        }
+    })
+    this.listLoading = false
+}
+
+【文件路径：pet/src/views/TrainingName.vue：handleAdd方法】
+/**
+ * 处理添加训练名称的表单提交
+ * @param {string} formName - 表单的ref名称，用于获取表单实例
+ * @returns {boolean} - 表单验证结果，true表示验证通过
+ */
+handleAdd(formName) {
+    this.$refs[formName].validate(valid => {
+        if (valid) {  // 表单验证通过
+            // 发送POST请求添加训练名称
+            Request.post("/trainingName", this.dialogForm).then(response => {
+                if (response.code == 0) {  // 添加成功
+                    // 显示成功消息提示
+                    this.$message({
+                        showClose: true,       // 显示关闭按钮
+                        message: '训练名称添加成功',  // 成功提示文本
+                        type:'success',       // 提示类型为成功
+                    });
+                    // 刷新训练名称列表
+                    this.fetchData()
+                } else {  // 添加失败
+                    // 显示错误消息提示
+                    this.$message({
+                        showClose: true,
+                        message: response.msg,  // 显示后端返回的错误信息
+                        type: 'error',         // 提示类型为错误
+                    });
+                }
+            });
+            // 关闭添加对话框
+            this.formVisibleAdd = false
+            return true;
+        } else {  // 表单验证失败
+            // 允许再次提交
+            this.isSubmit = false
+            return false
+        }
+    })
+}
+
+【文件路径：pet/src/views/TrainingName.vue：handleDelete方法】
+/**
+ * 处理删除单个训练名称
+ * @param {number} index - 训练名称在表格中的索引
+ * @param {object} row - 训练名称数据对象
+ */
+handleDelete(index, row) {
+    // 显示确认对话框
+    this.$confirm('此操作将删除选中数据, 是否继续?', '提示', {
+        confirmButtonText: '确定',   // 确认按钮文本
+        cancelButtonText: '取消',    // 取消按钮文本
+        type: 'warning'             // 对话框类型，显示警告图标
+    }).then(() => {  // 用户点击确定按钮
+        // 发送DELETE请求删除训练名称
+        Request.delete("/trainingName/" + row.id).then(response => {
+            if (response.code == 0) {  // 删除成功
+                // 显示成功消息提示
+                this.$message({
+                    type:'success',
+                    message: '删除成功!'
+                })
+                // 重置查询并刷新列表
+                this.onReset()
+            } else {  // 删除失败
+                // 显示错误消息提示
+                this.$message({
+                    type:'success',
+                    error: response.msg
+                })
+            }
+        });
+    }).catch(() => {  // 用户点击取消按钮或关闭对话框
+        // 显示取消操作的提示信息
+        this.$message({
+            type: 'info',
+            message: '已取消删除'
+        })
+    })
+}
+
+【文件路径：pet/src/views/TrainingName.vue：batchDelete方法】
+/**
+ * 批量删除选中的训练名称
+ * 首先检查是否有选中的记录，然后发送请求删除所有选中的训练名称
+ */
+batchDelete() {
+    // 检查是否有选中的记录
+    if (this.multipleSelection.length < 1) {
+        // 没有选中记录，显示警告提示
+        this.$message({
+            message: '请先选择要删除的数据！',
+            type: 'warning'
+        })
+    } else {
+        // 有选中记录，执行批量删除
+        // 发送DELETE请求，将所有选中的ID作为参数传递
+        Request.delete(`/trainingName/deleteBatch?ids=${this.multipleSelection.join(',')}`).then(res => {
+            if (res.code === '0') {  // 删除成功
+                // 显示成功消息提示
+                this.$message({
+                    showClose: true,
+                    message: '批量删除成功',
+                    type:'success'
+                });
+                // 重置查询并刷新列表
+                this.onReset()
+            }
+            else {  // 删除失败
+                // 显示错误消息提示
+                this.$message({
+                    showClose: true,
+                    message: res.msg,  // 显示后端返回的错误信息
+                    type: 'error',
+                });
+            }
+        })
+    }
+}
+
+【文件路径：pet/src/views/TrainingName.vue：exportTable方法】
+/**
+ * 导出表格数据为指定格式的文件
+ * @param {string} type - 导出文件类型，如'xlsx'、'csv'、'txt'
+ */
+exportTable(type) {
+  if (this.tableData.length) {
+    // 构建导出参数
+    const params = {
+      header: ['序号', '训练名称'],  // 表头
+      key: ['id', 'name'],  // 对应的数据字段名
+      data: this.tableData,  // 要导出的数据
+      autoWidth: true,       // 自动调整列宽
+      fileName: '训练名称表',  // 导出文件名
+      bookType: type         // 导出文件类型
+    }
+    // 调用excel工具方法导出数据
+    excel.exportDataToExcel(params)
+    // 关闭导出选项对话框
+    this.exportVisible = false
+  }
+}
+
+【文件路径：pet/src/views/Training.vue：fetchData方法】
+/**
+ * 获取训练服务列表数据
+ * 根据用户角色加载不同范围的数据
+ */
+fetchData() {
+    this.listLoading = true
+    
+    Request.get("/petTrainingService/selectPage", {
+        params: {
+            username: this.userInfo.role=='USER' ? this.userInfo.username : '',
+            serviceType: this.listQuery.serviceType,
+            currentPage: this.listQuery.currentPage,
+            pageSize: this.listQuery.pageSize,
+        }
+    }).then(response => {
+        const data = response.data;
+        if (response.code === '0') {
+            this.total = data.total
+            this.tableData = data.records
+            console.log(this.userInfo)
+        }
+    })
+    this.listLoading = false
+}
+
+【文件路径：pet/src/views/Training.vue：handleModifyTraining方法】
+/**
+ * 修改训练服务状态
+ * @param {number} index - 训练服务在表格中的索引
+ * @param {object} row - 训练服务数据对象
+ * @param {string} status - 要更新的状态值
+ */
+handleModifyTraining(index, row, status) {
+    var data = JSON.parse(JSON.stringify(row))
+    data.completionStatus = status
+    Request.put("/petTrainingService/" + data.id, data).then(res => {
+        if(res.code == 0) {
+            this.$message({
+                showClose: true,
+                message: '修改成功',
+                type:'success',
+            });
+            this.fetchData()
+        } else {
+            this.$message({
+                showClose: true,
+                message: res.msg,
+                type: 'error',
+            });
+        }
+    })
+}
+
+【文件路径：pet/src/components/front/trainingApply.vue：handleAdd方法】
+/**
+ * 处理训练服务申请表单提交
+ * @param {string} formName - 表单的ref名称
+ */
+handleAdd(formName) {
+    this.$refs[formName].validate(valid => {
+        if (valid) {
+            Request.post("/petTrainingService", this.dialogForm).then(response => {
+                if (response.code == 0) {
+                    this.$message({
+                        showClose: true,
+                        message: '添加成功',
+                        type: 'success',
+                    });
+                    this.formVisibleAdd = false
+                } else {
+                    this.$message({
+                        showClose: true,
+                        message: response.msg,
+                        type: 'error',
+                    });
+                }
+            });
+        } else {
+            this.isSubmit = false
+            return false
+        }
+    })
+}
+
+【文件路径：pet/src/views/Training.vue：validateEndDate方法】
+/**
+ * 验证结束日期是否合法
+ * 确保日期不早于当前日期
+ * @param {object} rule - 验证规则对象
+ * @param {Date} value - 日期值
+ * @param {function} callback - 回调函数
+ */
+validateEndDate(rule, value, callback) {
+    if (value) {
+        const endDate = new Date(value);
+        const now = new Date();
+        if (endDate.getTime() < now.getTime()) {
+            callback(new Error('预计结束日期不得早于当前日期'));
+        } else {
+            callback();
+        }
+    } else {
+        callback();
+    }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/TrainingNameController.java：add方法】
+/**
+ * 添加训练名称
+ * @param trainingName 训练名称信息对象
+ * @return 操作结果
+ */
+@Operation(summary = "添加训练名称")  // Swagger注解，描述API用途
+@PostMapping  // 映射POST请求
+public Result<?> add(@RequestBody TrainingName trainingName) {
+    trainingNameMapper.insert(trainingName);
+    return Result.success();
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/PetTrainingServiceController.java：add方法】
+/**
+ * 添加宠物训练服务
+ * 新添加的服务默认设置为"未开始"状态
+ * @param petTrainingService 宠物训练服务信息对象
+ * @return 操作结果
+ */
+@Operation(summary = "添加宠物训练服务")  // Swagger注解，描述API用途
+@PostMapping  // 映射POST请求
+public Result<?> add(@RequestBody PetTrainingService petTrainingService) {
+    petTrainingService.setCompletionStatus("未开始");
+    petTrainingServiceMapper.insert(petTrainingService);
+    return Result.success();
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/PetTrainingServiceController.java：selectPage方法】
+/**
+ * 分页查询宠物训练服务
+ * 支持按服务类型和用户名筛选
+ * @param serviceType 服务类型，可选
+ * @param username 用户名，可选
+ * @param pageNum 页码，默认1
+ * @param pageSize 每页记录数，默认10
+ * @return 分页查询结果
+ */
+@Operation(summary = "分页查询宠物训练服务")
+@GetMapping("/selectPage")
+public Result<?> selectPage(@RequestParam(defaultValue = "") String serviceType,
+                          @RequestParam(defaultValue = "")String username,
+                          @RequestParam(defaultValue = "1") Integer pageNum,
+                          @RequestParam(defaultValue = "10") Integer pageSize) {
+    LambdaQueryWrapper<PetTrainingService> queryWrapper = Wrappers.lambdaQuery();
+    if(StringUtils.isNotBlank(serviceType)){
+        queryWrapper.eq(PetTrainingService::getServiceType,serviceType);
+    }
+    if(StringUtils.isNotBlank(username)){
+        queryWrapper.eq(PetTrainingService::getUserName,username);
+    }
+    Page<PetTrainingService> ResultPage = petTrainingServiceMapper.selectPage(new Page<>(pageNum, pageSize), queryWrapper);
+
+    return Result.success(ResultPage);
+}
+
+功能实现细节
+1. 训练名称管理表单设计
+   - 表单采用Element UI的Form组件，包含训练名称和描述两个主要字段
+   - 训练名称字段设置了表单验证规则，确保必填且长度合适
+   - 训练描述字段使用textarea多行文本输入，方便输入详细信息
+   - 表单布局采用经典的上下结构，标签与输入框垂直对齐
+   - 每个表单项使用label-width="100px"属性保持标签宽度一致，确保整体对齐美观
+   - 表单字段宽度设置为90%，充分利用对话框空间但不过分拥挤
+   - 必填字段的标签前自动添加红色星号标记，直观提示用户
+   - 字段验证失败时在字段下方显示红色错误提示，并阻止表单提交
+   - 表单底部设置操作按钮区，包含"取消"和"确定"按钮
+   - 操作按钮右对齐，"确定"按钮使用primary类型，突出主操作
+   - 取消操作直接关闭对话框，不会保存任何修改
+   - 表单内容简洁明了，聚焦于训练名称和描述的核心信息
+
+2. 训练名称列表展示功能
+   - 使用Element UI的Table组件展示训练名称列表
+   - 列表展示序号、训练名称和描述等信息
+   - 表格支持多选功能，用于批量删除操作
+   - 操作列包含编辑和删除按钮
+   - 表格采用固定表头设计，内容区域可滚动，便于大量数据展示
+   - ID列支持排序功能，点击表头可切换升序/降序
+   - 表格行设置鼠标悬停高亮效果，提升交互体验
+   - 表格列宽根据内容类型合理设置，如ID列窄，描述列宽
+   - 长文本内容(如描述)超出显示区域时自动截断并显示省略号
+   - 鼠标悬停在截断文本上时显示tooltip，展示完整内容
+   - 空数据状态下显示"暂无数据"的友好提示
+   - 列表数据加载中显示加载动画，避免空白等待
+   - 操作按钮位置合理，便于用户快速找到并使用
+
+3. 训练服务表单设计
+   - 申请训练服务表单包含宠物名称、训练服务类型、预计结束日期、训练级别和训练目标等字段
+   - 训练服务类型使用下拉选择框，选项从后端获取，确保数据一致性
+   - 预计结束日期使用日期选择器，并添加自定义验证确保日期不早于当前日期
+   - 所有字段设置了表单验证规则，保证数据的完整性和有效性
+   - 宠物名称和训练级别使用文本输入框，方便用户自由输入
+   - 训练目标使用textarea多行文本输入，支持详细描述
+   - 用户名字段自动填充当前登录用户的用户名，不允许修改
+   - 表单布局清晰，字段排列有逻辑性，从基本信息到详细信息依次排列
+   - 表单提交时进行前端验证，确保所有必填字段都已填写且格式正确
+   - 表单验证使用Element UI的内置验证机制，提供即时反馈
+   - 提交成功后显示成功提示，并自动关闭表单对话框
+
+4. 训练服务列表展示功能
+   - 训练服务列表使用Element UI的Table组件展示
+   - 列表字段包括宠物名称、用户名、训练服务类型、预计结束日期、训练级别、训练目标和完成状态
+   - 根据用户角色动态控制表格内容和操作按钮的显示
+   - 管理员可以查看所有用户的训练服务，普通用户只能查看自己的服务
+   - 操作按钮根据训练服务的当前状态动态显示，如"未开始"状态显示"开始训练"按钮
+   - 训练服务状态使用不同的按钮样式和颜色直观表示，如"完成"状态使用禁用的成功按钮
+   - 表格支持按训练服务类型筛选，便于管理员按类别管理训练服务
+   - 分页控件位于表格下方，支持页码导航和每页记录数调整
+   - 数据为空时显示友好提示，告知用户没有找到匹配的训练服务
+   - 列宽设置合理，确保各字段内容正常显示，重要字段占据较大空间
+   - 操作按钮布局紧凑但不拥挤，确保用户可以方便地进行各种操作
+
+5. 训练服务流程管理
+   - 训练服务有三种状态：未开始、训练中、完成
+   - 新建的训练服务默认状态为"未开始"
+   - 管理员可以通过点击按钮将"未开始"状态更改为"训练中"
+   - 管理员可以通过点击按钮将"训练中"状态更改为"完成"
+   - 完成的训练服务可以被删除，但未完成的训练服务不提供删除选项
+   - 状态变更采用简单的一键式操作，减少管理员的工作量
+   - 不同状态下的训练服务使用不同的按钮颜色区分，提高视觉识别度
+   - 状态变更操作通过PUT请求发送到后端，更新数据库中的状态字段
+   - 状态变更成功后，系统会自动刷新训练服务列表，显示最新的状态
+   - 状态变更的权限控制确保只有管理员可以操作，普通用户只能查看
+   - 整个训练流程设计符合实际业务需求，确保训练服务从申请到完成的全流程管理
+
+6. 条件筛选功能
+   - 训练名称管理支持按名称进行模糊搜索
+   - 训练服务管理支持按训练服务类型进行筛选，使用下拉选择框
+   - 训练服务类型的选项从后端动态获取，确保数据一致性
+   - 重置按钮可一键清空所有筛选条件，恢复默认查询状态
+   - 搜索条件变化后自动重置页码为第一页，避免出现无数据的页码
+   - 搜索和筛选区域位于表格上方，视觉上形成层次关系
+   - 搜索框支持Enter键触发搜索，提升操作效率
+   - 搜索按钮使用primary类型，表示主要操作
+   - 重置按钮使用danger类型，暗示清除操作
+   - 搜索条件保存在listQuery对象中，与分页参数集成
+   - 搜索和筛选操作采用GET请求，便于通过URL分享查询结果
+
+7. 多角色权限控制
+   - 系统根据用户角色动态控制页面功能和数据范围
+   - 训练名称管理页面只对管理员开放，普通用户无法访问
+   - 训练服务管理页面对所有用户开放，但权限和数据范围不同
+   - 管理员可以查看和管理所有用户的训练服务
+   - 普通用户只能查看自己的训练服务，不能修改状态或删除记录
+   - 操作按钮通过v-if条件渲染，根据用户角色决定是否显示
+   - 数据查询时根据用户角色添加不同的查询条件，确保数据安全
+   - 管理员可以编辑任何训练服务，普通用户没有编辑权限
+   - 前端权限控制与后端权限验证相结合，确保系统安全
+   - 用户角色信息通过全局注入方式提供给各个组件，便于统一管理
+
+8. 数据导出功能
+   - 训练名称管理提供数据导出功能，支持Excel、CSV和TXT格式
+   - 导出功能通过前端JavaScript实现，不增加服务器负担
+   - 导出前显示选择对话框，用户可选择导出格式
+   - 导出按钮放置在表格右上角，与其他功能按钮并列
+   - 导出选项对话框使用简洁布局，三种格式并排显示
+   - 导出完成后自动关闭选择对话框，流程简洁
+   - 导出功能只对管理员开放，普通用户不能导出数据
+   - 导出的数据包括当前筛选条件下的所有训练名称记录
+   - 导出文件命名为"训练名称表"，便于识别
+   - 导出实现使用excel.js工具库，提供专业的Excel导出功能
+
+9. 错误处理与数据验证
+   - 前端表单验证确保数据完整性和格式正确性
+   - 后端接口验证防止恶意数据提交和绕过前端验证
+   - API响应统一格式，包含状态码和消息，便于前端处理
+   - 错误信息友好展示，避免技术术语困扰用户
+   - 表单字段实时验证，输入时即时反馈
+   - 日期字段特殊处理，确保预计结束日期不早于当前日期
+   - 必填字段验证，确保核心数据不为空
+   - 服务端数据校验作为最后防线，确保数据安全
+   - 接口超时处理，长时间无响应时提示用户
+   - 删除操作二次确认，防止误操作导致数据丢失
+   - 批量操作错误处理，记录失败的项并提供重试选项
+   - 数据格式转换处理，确保前后端数据格式一致
+
+与其他模块的交互
+1. 与用户模块交互
+   - 训练服务记录关联用户信息，通过userName字段存储用户姓名
+   - 训练服务申请时自动获取当前登录用户的用户名，无需手动输入
+   - 用户权限控制基于用户角色，决定可见功能和操作权限
+   - 普通用户只能查看和申请训练服务，管理员拥有完整管理权限
+   - 用户登录状态检查，未登录用户不能申请训练服务
+   - 用户模块提供的角色信息决定训练服务查询的数据范围
+   - 用户数据的安全性和隐私保护在接口设计中充分考虑
+   - 用户信息通过依赖注入方式提供给训练服务相关组件
+
+2. 与导出工具交互
+   - 导出数据时调用excel.js中的exportDataToExcel方法
+   - 传入表头、数据键名、数据内容和文件类型等参数
+   - Excel工具负责格式转换和文件下载处理
+   - 导出工具支持自定义表头和数据列映射
+   - 列宽自动调整，确保数据完整显示
+   - 导出功能集成到训练名称管理模块，提供数据导出能力
+   - 导出工具处理不同文件格式(xlsx、csv、txt)的转换逻辑
+   - 文件下载由浏览器直接处理，不经过服务器
+
+3. 与宠物模块潜在交互
+   - 训练服务中的宠物名称可以与宠物档案模块关联
+   - 未来可以实现从宠物档案直接选择宠物信息，而非手动输入
+   - 宠物模块可以显示该宠物的历史训练记录
+   - 训练服务完成后可以自动更新宠物的训练经历和技能水平
+   - 宠物档案可以作为训练服务的入口，提供"申请训练"功能
+   - 宠物健康状况可能影响训练服务的安排和执行
+
+4. 与系统通知模块潜在交互
+   - 训练服务状态变更时可以触发通知事件
+   - 系统可以自动发送通知给用户，告知训练状态的变化
+   - 训练即将结束时提醒用户做好接收宠物的准备
+   - 新训练服务申请可以通知管理员及时处理
+   - 训练完成后可以请求用户评价训练效果
+   - 通知内容可以包含训练进度、下一步计划等有价值信息 
+
+API接口文档
+1. 训练名称管理接口
+   1.1 获取训练名称列表（分页）
+   - URL: `/trainingName/selectPage`
+   - 方法: GET
+   - 参数:
+     ```
+     name: 训练名称关键字（可选）
+     pageNum: 当前页码，默认1
+     size: 每页记录数，默认10
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "records": [
+           {
+             "id": 1,
+             "name": "基础服从训练",
+             "description": "教授宠物基本的服从命令，如坐下、站立、趴下等"
+           },
+           // 更多记录...
+         ],
+         "total": 15,
+         "size": 10,
+         "current": 1,
+         "pages": 2
+       }
+     }
+     ```
+
+   1.2 添加训练名称
+   - URL: `/trainingName`
+   - 方法: POST
+   - 参数:
+     ```
+     {
+       "name": "训练名称（必填）",
+       "description": "训练描述（可选）"
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.3 更新训练名称
+   - URL: `/trainingName/{id}`
+   - 方法: PUT
+   - 参数: 
+     ```
+     {
+       "id": "训练名称ID",
+       "name": "更新后的训练名称",
+       "description": "更新后的训练描述"
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "id": 1,
+         "name": "更新后的训练名称",
+         "description": "更新后的训练描述"
+       }
+     }
+     ```
+
+   1.4 删除训练名称
+   - URL: `/trainingName/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.5 批量删除训练名称
+   - URL: `/trainingName/deleteBatch`
+   - 方法: DELETE
+   - 参数: `ids=1,2,3`（URL查询参数，多个ID用逗号分隔）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.6 查询所有训练名称（不分页）
+   - URL: `/trainingName/selectAll`
+   - 方法: GET
+   - 参数: 无
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": [
+         {
+           "id": 1,
+           "name": "基础服从训练",
+           "description": "教授宠物基本的服从命令，如坐下、站立、趴下等"
+         },
+         // 更多记录...
+       ]
+     }
+     ```
+
+2. 宠物训练服务接口
+   2.1 分页查询宠物训练服务
+   - URL: `/petTrainingService/selectPage`
+   - 方法: GET
+   - 参数:
+     ```
+     serviceType: 训练服务类型（可选）
+     username: 用户名（可选）
+     pageNum: 当前页码，默认1
+     pageSize: 每页记录数，默认10
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "records": [
+           {
+             "id": 1,
+             "petName": "小白",
+             "userName": "张三",
+             "serviceType": "基础服从训练",
+             "endDate": "2023-06-15",
+             "trainingLevel": "初级",
+             "trainingGoals": "学会基本指令",
+             "completionStatus": "未开始"
+           },
+           // 更多记录...
+         ],
+         "total": 25,
+         "size": 10,
+         "current": 1,
+         "pages": 3
+       }
+     }
+     ```
+
+   2.2 添加宠物训练服务
+   - URL: `/petTrainingService`
+   - 方法: POST
+   - 参数:
+     ```
+     {
+       "petName": "宠物名称（必填）",
+       "userName": "用户名（必填）",
+       "serviceType": "训练服务类型（必填）",
+       "endDate": "预计结束日期（必填，格式：yyyy-MM-dd）",
+       "trainingLevel": "训练级别（必填）",
+       "trainingGoals": "训练目标（必填）"
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.3 更新宠物训练服务
+   - URL: `/petTrainingService/{id}`
+   - 方法: PUT
+   - 参数:
+     ```
+     {
+       "id": "训练服务ID",
+       "petName": "宠物名称",
+       "userName": "用户名",
+       "serviceType": "训练服务类型",
+       "endDate": "预计结束日期",
+       "trainingLevel": "训练级别",
+       "trainingGoals": "训练目标",
+       "completionStatus": "完成状态"
+     }
+     ```
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         // 更新后的训练服务对象
+       }
+     }
+     ```
+
+   2.4 删除宠物训练服务
+   - URL: `/petTrainingService/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.5 批量删除宠物训练服务
+   - URL: `/petTrainingService/deleteBatch`
+   - 方法: DELETE
+   - 参数: `ids=1,2,3`（URL查询参数，多个ID用逗号分隔）
+   - 响应:
+     ```
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+3. 接口安全控制
+   - 所有接口使用统一的权限验证机制
+   - 训练名称管理接口需要管理员权限
+   - 查询训练服务接口根据用户角色限制数据范围
+   - 更新训练服务状态接口需要管理员权限
+   - 添加训练服务接口对所有已登录用户开放
+   - 删除训练服务接口需要管理员权限且只能删除已完成的服务
+   - 所有请求参数进行严格验证，防止恶意数据
+   - 响应数据脱敏处理，移除敏感信息
+   - 接口访问日志记录，便于安全审计
+
+业务流程详解
+1. 训练名称管理流程
+   - 管理员登录系统并访问训练名称管理页面
+   - 系统显示当前已定义的训练名称列表
+   - 管理员通过表单添加新的训练名称和描述
+   - 系统验证表单数据的完整性和有效性
+   - 验证通过后，系统保存新的训练名称记录
+   - 管理员可以编辑已有的训练名称，更新名称或描述
+   - 管理员可以删除不再使用的训练名称
+   - 删除前系统会检查该训练名称是否已关联训练服务
+   - 如已关联，提示管理员先处理关联的训练服务
+   - 如未关联，执行删除操作并更新列表
+   - 管理员可以导出训练名称列表，用于报表或备份
+
+2. 训练服务申请流程
+   - 用户登录系统并访问训练服务申请页面
+   - 用户填写训练服务申请表单，包括宠物信息和训练需求
+   - 系统提供训练名称下拉列表，用户选择需要的训练类型
+   - 用户指定预期的训练结束日期，系统确保日期不早于当前日期
+   - 用户描述训练级别和具体训练目标
+   - 系统验证表单数据的完整性和有效性
+   - 验证通过后，系统创建新的训练服务记录，状态为"未开始"
+   - 系统通知管理员有新的训练服务申请
+   - 用户可在个人训练服务列表中查看申请状态
+   - 申请完成后，用户等待管理员处理
+
+3. 训练服务管理流程
+   - 管理员登录系统并访问训练服务管理页面
+   - 系统显示所有用户的训练服务列表，默认按申请时间排序
+   - 管理员可以按训练类型、用户名或完成状态筛选服务
+   - 对于新申请的训练服务，管理员审核信息并准备安排训练
+   - 训练准备就绪后，管理员点击"开始训练"按钮，状态变为"训练中"
+   - 在训练过程中，管理员可以更新训练信息，如调整结束日期
+   - 训练完成后，管理员点击"训练结束"按钮，状态变为"完成"
+   - 完成的训练服务可以被删除，或保留作为历史记录
+   - 管理员可以查看各类训练服务的统计数据，如数量和完成率
+   - 整个流程确保训练服务从申请到完成的全周期管理
+
+4. 用户查询流程
+   - 用户登录系统并访问个人训练服务页面
+   - 系统显示该用户的所有训练服务记录
+   - 用户可以按训练类型或完成状态筛选服务
+   - 用户可以查看每个训练服务的详细信息
+   - 对于已完成的训练，用户可以查看训练结果和建议
+   - 用户可以根据历史训练记录申请新的训练服务
+   - 整个流程确保用户能方便地跟踪和管理自己的训练服务
+
+实现技术详解
+1. 前端技术栈
+   - 框架：Vue.js 2.x - 用于构建用户界面
+   - UI组件库：Element UI - 提供丰富的UI组件和样式
+   - HTTP客户端：axios - 处理API请求和响应
+   - 表单验证：Element UI内置验证 - 确保数据有效性
+   - 数据导出：自定义excel.js - 支持多种格式导出
+   - 状态管理：依赖注入 - 通过inject/provide传递用户信息
+   - 路由管理：Vue Router - 控制页面跳转和权限
+   - 组件开发：单文件组件 - .vue文件组织代码结构
+   - 响应式设计：CSS媒体查询 - 适配不同屏幕尺寸
+   - 模块化开发：ES6模块规范 - 提高代码组织和复用性
+
+2. 后端技术栈
+   - 框架：Spring Boot - 简化Java应用开发
+   - ORM框架：MyBatis-Plus - 简化数据库操作
+   - 数据库：MySQL - 可靠的关系型数据库
+   - API文档：Swagger/OpenAPI - 自动生成接口文档
+   - 日志框架：SLF4J + Logback - 统一日志处理
+   - 工具库：Lombok - 减少模板代码
+   - 数据验证：Jakarta Validation - 参数校验
+   - 返回值封装：Result类 - 统一API响应格式
+   - 异常处理：全局异常处理器 - 统一异常响应
+   - 跨域处理：CORS配置 - 支持前后端分离部署
+
+3. 数据交互模式
+   - RESTful API设计：符合HTTP方法语义
+   - JSON数据交换：前后端数据格式统一
+   - 分页查询：统一的分页参数和返回格式
+   - 条件过滤：灵活的查询条件组合
+   - 批量操作：支持多记录的批量处理
+   - 错误处理：统一的错误码和错误消息
+   - 数据验证：前后端双重验证确保数据安全
+   - 缓存策略：适当使用客户端缓存提升性能
+   - 状态管理：前端组件状态与后端数据同步
+
+4. 性能与用户体验优化
+   - 分页加载：避免一次性加载大量数据
+   - 按需加载：表单对话框延迟加载
+   - 表单验证：即时反馈，提高用户输入效率
+   - 操作反馈：所有操作都有明确的成功/失败提示
+   - 加载指示器：数据加载过程显示loading状态
+   - 权限控制：根据用户角色动态调整界面元素
+   - 响应式设计：适配不同设备和屏幕尺寸
+   - 键盘支持：表单回车提交，搜索框Enter触发搜索
+   - 批量操作：提升管理效率
+   - 表格排序：支持多字段排序，提高数据浏览效率
+
+5. 安全性考虑
+   - 权限验证：基于用户角色的访问控制
+   - 数据范围控制：普通用户只能访问自己的数据
+   - 表单验证：前后端双重验证，防止恶意数据
+   - SQL注入防护：使用参数化查询和ORM框架
+   - XSS防护：输入数据过滤和转义
+   - CSRF防护：使用token验证
+   - 敏感操作确认：删除等操作需要二次确认
+   - 日志记录：关键操作记录日志，便于审计
+   - 会话管理：超时自动登出，保护用户安全
+
+技术实现重点
+1. 表单验证实现
+   - 前端使用Element UI的Form组件进行表单验证
+   - 验证规则定义在data方法返回的formRules对象中
+   - 自定义验证方法如validateEndDate处理复杂验证逻辑
+   - 提交表单时使用this.$refs[formName].validate()触发验证
+   - 验证失败时显示错误提示并阻止表单提交
+   - 后端使用@Valid注解和BindingResult进行参数验证
+   - 验证异常由全局异常处理器捕获并转换为友好响应
+
+2. 状态管理实现
+   - 前端使用Vue的依赖注入机制共享用户信息
+   - 主应用组件使用provide提供用户数据
+   - 子组件使用inject注入用户数据
+   - 训练服务状态管理使用简单的状态机设计
+   - 状态流转：未开始 -> 训练中 -> 完成
+   - 每个状态对应不同的操作权限和UI展示
+   - 状态更新通过PUT请求发送到后端
+   - 后端更新数据库中的状态字段
+   - 状态变更成功后前端自动刷新数据
+
+3. 权限控制实现
+   - 前端使用条件渲染控制界面元素显示
+   - v-if="userInfo.role=='ADMIN' || userInfo.role=='SUPER_ADMIN'"控制管理员专属功能
+   - v-if="row.completionStatus === '未开始'"等条件控制状态相关按钮
+   - 后端使用拦截器或AOP切面进行权限检查
+   - @PreAuthorize("hasRole('ADMIN')")等注解控制方法访问权限
+   - 数据查询时添加用户ID条件限制数据范围
+   - 普通用户的查询自动添加username=当前用户名的条件
+
+4. 数据交互实现
+   - 前端使用axios库发送HTTP请求
+   - Request.js封装了axios，统一处理请求头、错误处理等
+   - GET请求使用params参数，POST/PUT请求使用请求体
+   - 响应拦截器统一处理错误码和错误消息
+   - 后端使用@RestController、@RequestMapping等注解定义API
+   - @PathVariable获取路径参数，@RequestParam获取查询参数
+   - @RequestBody接收JSON格式的请求体
+   - 统一使用Result<?>类封装响应数据
+
+5. 组件通信实现
+   - 父子组件通信：props向下传递，events向上传递
+   - 表格组件与分页组件通信：@pagination事件触发fetchData方法
+   - 对话框组件与父组件通信：通过ref直接调用方法
+   - 全局状态共享：依赖注入传递用户信息
+   - 组件间的数据同步：事件总线或直接方法调用
+   - 远程数据加载：统一的数据加载API和loading状态管理
+   - 表格组件与分页组件通信：@pagination事件触发fetchData方法
+   - 对话框组件与父组件通信：通过ref直接调用方法
+   - 全局状态共享：依赖注入传递用户信息
+   - 组件间的数据同步：事件总线或直接方法调用
+   - 远程数据加载：统一的数据加载API和loading状态管理 
+
+系统架构设计
+1. 总体架构
+   - 采用经典的前后端分离架构，前端负责界面展示和用户交互，后端负责业务逻辑和数据处理
+   - 前端使用Vue.js框架构建单页应用(SPA)，后端使用Spring Boot构建RESTful API
+   - 数据持久层使用MyBatis-Plus，简化数据库操作和提高开发效率
+   - 系统分为用户前台和管理后台两大部分，共享同一套API和数据库
+   - 组件化开发方式，将功能划分为高内聚低耦合的组件，提高代码复用性和可维护性
+   - 统一的权限控制体系，确保数据安全和访问控制
+   - 响应式设计，适配不同终端设备，提供一致的用户体验
+
+2. 数据流设计
+   - 数据流向遵循"前端请求 -> 后端控制器 -> 服务层 -> 数据访问层 -> 数据库"的路径
+   - 响应数据反向流动，从数据库到前端展示
+   - 用户界面的操作触发事件，事件处理函数发送API请求
+   - 后端接收请求，进行权限验证和参数校验
+   - 通过Service层处理业务逻辑，调用Mapper接口访问数据库
+   - 数据库返回结果，经过Service层处理后由Controller封装为统一格式的响应
+   - 前端接收响应，更新视图状态并反馈给用户
+   - 整个过程中保持数据的单向流动，避免复杂的状态管理问题
+
+3. 模块划分
+   - 前端模块划分：
+     * 公共组件：如Pagination(分页)、Upload(上传)、Hints(提示)等
+     * 页面组件：如TrainingName.vue(训练名称管理)、Training.vue(训练服务管理)等
+     * 弹窗组件：如trainingApply.vue(训练服务申请)等
+     * 工具模块：如request.js(HTTP请求)、excel.js(数据导出)等
+   
+   - 后端模块划分：
+     * 实体层(entity)：如TrainingName、PetTrainingService等
+     * 数据访问层(mapper)：如TrainingNameMapper、PetTrainingServiceMapper等
+     * 控制器层(controller)：如TrainingNameController、PetTrainingServiceController等
+     * 公共模块(common)：如Result(统一响应)、拦截器、异常处理等
+   
+   - 模块间关系：
+     * 前端组件通过API与后端交互，后端控制器处理请求并返回数据
+     * 前端公共组件被页面组件复用，提高代码效率
+     * 后端各层次之间依赖关系清晰，控制器依赖服务层，服务层依赖数据访问层
+     * 模块内高内聚，模块间低耦合，便于维护和扩展
+
+4. 安全架构
+   - 身份认证：基于JWT(JSON Web Token)的无状态认证机制
+   - 权限控制：基于RBAC(基于角色的访问控制)模型，角色包括ADMIN、SUPER_ADMIN和USER
+   - 数据隔离：普通用户只能访问自己的数据，管理员可以访问所有数据
+   - 输入验证：前后端双重验证，确保数据安全性和有效性
+   - 安全传输：数据传输使用HTTPS加密，防止中间人攻击
+   - 敏感操作保护：重要操作如删除需要二次确认
+   - 操作审计：关键操作记录详细日志，便于追踪和审计
+   - 防御措施：防SQL注入、XSS攻击、CSRF攻击等常见安全威胁
+
+5. 性能优化设计
+   - 前端优化：
+     * 组件懒加载，按需加载资源
+     * 静态资源压缩和合并，减少HTTP请求
+     * 图片懒加载，优化首屏加载速度
+     * 分页加载数据，避免一次获取大量数据
+     * 本地缓存，减少重复请求
+   
+   - 后端优化：
+     * 合理的数据库索引设计，提高查询效率
+     * 分页查询优化，只返回必要的数据量
+     * 缓存热点数据，减少数据库压力
+     * 异步处理耗时操作，提高响应速度
+     * 数据库连接池管理，高效利用资源
+   
+   - 数据库优化：
+     * 表结构规范化设计，避免冗余和数据不一致
+     * 适当冗余和反规范化，减少关联查询
+     * 合理的索引策略，平衡查询性能和写入性能
+     * 定期维护和优化，确保长期稳定性
+
+6. 可扩展性设计
+   - 模块化架构，新功能可以独立开发和集成
+   - 标准化接口设计，便于功能扩展和系统对接
+   - 配置外部化，支持不同环境的灵活部署
+   - 服务抽象，关键业务逻辑封装在服务层，便于复用和扩展
+   - 前端组件化，UI部分易于定制和扩展
+   - 权限系统可灵活配置，支持新角色和权限的添加
+   - 数据模型预留扩展字段，适应未来需求变化
+   - 版本化API设计，保障向后兼容性
+
+7. 部署架构
+   - 开发环境：本地部署，开发人员独立环境
+   - 测试环境：集成测试服务器，模拟生产环境配置
+   - 生产环境：高可用部署，确保服务稳定性
+   - 前端部署：静态资源服务器或CDN，提高访问速度
+   - 后端部署：应用服务器集群，负载均衡提高并发能力
+   - 数据库部署：主从架构，提高数据安全性和读取性能
+   - 监控系统：实时监控应用状态和性能指标
+   - 日志系统：集中式日志收集和分析，便于问题排查
+
+系统扩展与优化计划
+1. 近期优化计划
+   - 训练服务评价功能：允许用户对完成的训练服务进行评价和评分
+   - 训练过程记录：支持管理员记录训练过程中的关键节点和进展
+   - 训练报告生成：为完成的训练自动生成训练报告，包含训练内容、效果和建议
+   - 批量导入功能：支持通过Excel批量导入训练名称和基础信息
+   - 搜索优化：增强搜索功能，支持多条件组合搜索和高级筛选
+   - 数据统计与分析：添加训练服务的统计分析功能，生成数据报表
+   - 用户通知系统：训练状态变更时自动通知用户
+   - 移动端适配优化：改进移动设备上的用户体验
+
+2. 中期扩展规划
+   - 训练师管理模块：添加训练师信息管理，实现训练服务与训练师的关联
+   - 训练课程体系：构建系统化的训练课程体系，包含初级、中级、高级课程
+   - 训练视频功能：支持上传和播放训练视频，提供视频教学资源
+   - 训练日历：直观展示训练计划和进度的日历视图
+   - 训练社区：用户可以分享训练经验和成果的社区功能
+   - 宠物档案集成：与宠物档案模块深度集成，自动关联宠物信息
+   - 客户关系管理：跟踪客户训练历史和偏好，提供个性化服务
+   - API开放平台：提供标准化API接口，供第三方应用集成
+
+3. 长期发展方向
+   - 人工智能辅助：利用AI技术辅助训练计划制定和效果评估
+   - 训练推荐系统：基于宠物特性和历史数据，推荐适合的训练课程
+   - 在线训练平台：提供远程指导和在线训练服务
+   - 训练资源市场：训练师可以发布和售卖训练课程和资源
+   - 多语言支持：系统界面和内容的多语言支持，拓展国际市场
+   - 区块链认证：使用区块链技术对训练师资质和训练成果进行认证
+   - 增强现实(AR)训练辅助：AR技术辅助宠物训练和效果展示
+   - 物联网集成：与智能设备集成，收集宠物训练数据
+
+4. 技术升级计划
+   - 前端框架升级：Vue 2.x升级到Vue 3.x，利用Composition API提高代码组织性
+   - 移动应用开发：基于现有功能开发iOS和Android原生应用
+   - 微服务架构演进：将系统拆分为更小的微服务，提高系统弹性和可扩展性
+   - 容器化部署：使用Docker和Kubernetes实现容器化部署和编排
+   - 实时通讯：集成WebSocket，提供实时消息推送和通知
+   - 大数据分析：引入大数据技术栈，深度挖掘训练数据价值
+   - 自动化测试：增强自动化测试覆盖率，保障系统质量
+   - 持续集成/持续部署：优化CI/CD流程，提高发布效率和质量
+
+5. 用户体验提升计划
+   - 界面设计优化：改进UI设计，提供更现代化的视觉体验
+   - 用户引导流程：添加新用户引导和功能提示，降低学习成本
+   - 个性化定制：支持用户定制界面和功能偏好
+   - 多设备同步：用户数据在不同设备间无缝同步
+   - 离线支持：关键功能支持离线操作，后续自动同步
+   - 无障碍支持：遵循WCAG准则，提高系统可访问性
+   - 性能优化：减少加载时间和响应延迟，提高操作流畅度
+   - 用户反馈机制：集成用户反馈渠道，持续收集改进建议
+
+通过上述系统架构设计和扩展计划，宠物训练服务模块将不断完善和发展，为用户提供更全面、高效的宠物训练服务管理功能，同时保持技术先进性和系统稳定性。模块化的设计和标准化的接口确保了系统的可扩展性，能够灵活应对未来业务需求的变化和技术环境的演进。 

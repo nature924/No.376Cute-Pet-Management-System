@@ -1,0 +1,723 @@
+用户模块功能文档
+
+数据库字段设计
+
+用户信息表(user)：
+id：整型，自增主键，用户唯一标识
+username：字符串，用户名，长度3-50个字符，不可为空
+password：字符串，密码，长度6-20个字符，不可为空
+name：字符串，姓名
+avatar：字符串，头像文件路径
+role：字符串，用户角色，可选值为USER(普通用户)、ADMIN(管理员)、SUPER_ADMIN(超级管理员)
+sex：字符串，性别
+phone：字符串，电话号码
+email：字符串，邮箱，符合邮箱格式要求
+address：字符串，地址
+account：双精度浮点数，账户余额
+
+实体类定义
+
+实体类User核心属性：
+【文件路径：com.example.petback.entity.User】
+private Integer id;                  // 自增主键
+private String username;             // 用户名
+private String password;             // 密码
+private String name;                 // 姓名
+private String avatar;               // 头像
+private String role;                 // 角色
+private String sex;                  // 性别
+private String phone;                // 电话
+private String email;                // 邮箱
+private String address;              // 地址
+private List<Menu> menuList;         // 菜单列表(非数据库字段)
+private Double account;              // 余额
+
+密码修改实体类：
+【文件路径：com.example.petback.entity.UserPasswordUpdate】
+private String oldPassword;          // 旧密码
+private String newPassword;          // 新密码
+
+用户登录功能
+
+功能概述
+实现用户登录验证，根据用户角色分配相应权限，并跳转到对应页面。
+
+实现流程
+1. 前端通过Login.vue组件收集用户输入的用户名、密码和验证码
+2. 验证用户输入的验证码是否正确
+3. 发送登录请求到后端接口
+4. 后端验证用户名和密码，查询匹配的用户信息
+5. 后端根据用户角色加载对应的菜单权限
+6. 返回用户信息和菜单列表
+7. 前端保存用户信息到会话存储，并跳转到对应页面
+
+关键代码示例
+【文件路径：pet/src/views/Login.vue：onLogin方法】
+onLogin() {
+  this.$refs.loginForm.validate((valid) => {
+    if (valid) {
+      if (!this.loginForm.validCode) {
+        this.$message({
+          showClose:true,
+          message: "请填写验证码",
+          type: "error",
+        });
+        return
+      }
+      if (this.loginForm.validCode.toLowerCase() !== this.validCode.toLowerCase()) {
+        this.$message({
+          showClose:true,
+          message: "验证码错误",
+          type: "error",
+        });
+        return
+      }
+
+      request.post("/user/login", this.loginForm).then(res => {
+        if (res.code === '0') {
+          // 登录成功，保存用户信息，设置路由，跳转页面
+          sessionStorage.setItem("user", JSON.stringify(res.data))
+          sessionStorage.setItem("userMenuList", JSON.stringify(res.data.menuList))
+          setRoutes();
+          if(res.data.role=='USER'){
+            this.$router.push("/front");
+          }
+          else{
+            this.$router.push("/showView");
+          }
+        } 
+      })
+    }
+  });
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：Login方法】
+@PostMapping("/login")
+public Result<?> Login(@RequestBody User user) {
+  LambdaQueryWrapper<User> queryWrapper = Wrappers.lambdaQuery();
+  queryWrapper.eq(User::getUsername,user.getUsername());
+  User loginUser = userMapper.selectOne(queryWrapper);
+  if(loginUser==null){
+    return Result.error("-1","登录失败，用户不存在！");
+  }
+  
+  // 根据角色加载对应的菜单列表
+  UserRole loginRole = null;
+  String role = loginUser.getRole();
+  if(role.equals(UserRole.USER.getValue())){
+    loginRole=UserRole.USER;
+  }else if(role.equals(UserRole.ADMIN.getValue())){
+    loginRole=UserRole.ADMIN;
+  }else if(role.equals(UserRole.SUPER_ADMIN.getValue())){
+    loginRole=UserRole.SUPER_ADMIN;
+  }
+  
+  // 查询并设置用户菜单权限
+  if(loginRole.getId() != 3){
+    List<Menu> roleMenuList = menuMapper.selectList(Wrappers.<Menu>lambdaQuery()
+      .in(Menu::getRole, Arrays.asList(loginRole.getId(), 3)));
+    // 处理菜单层级关系
+    List<Menu> parentList = roleMenuList.stream().filter(menu -> menu.getPid() == null).toList();
+    for (Menu parentMenu : parentList) {
+      List<Menu> childrenList = roleMenuList.stream().filter(menu -> parentMenu.getId().equals(menu.getPid())).collect(Collectors.toList());
+      parentMenu.setChildren(childrenList);
+    }
+    loginUser.setMenuList(roleMenuList);
+  }
+  
+  // 验证密码
+  if(user.getPassword().equals(loginUser.getPassword())){
+    return Result.success(loginUser);
+  }else{
+    return Result.error("-1","登录失败，用户名或密码错误！");
+  }
+}
+
+功能实现细节
+1. 前端使用Element UI的表单组件实现登录界面
+2. 登录表单包含用户名、密码和验证码三个字段
+3. 验证码使用自定义组件ValidCode生成
+4. 密码输入框使用type="password"实现密码隐藏
+5. 用户验证通过后，会根据用户角色(USER/ADMIN)跳转到不同页面
+6. 登录成功后，用户信息和菜单列表保存到sessionStorage中
+
+与其他模块的交互
+1. 与验证码组件交互，获取验证码值并验证
+2. 与后端用户接口交互，发送登录请求并获取用户信息
+3. 与路由模块交互，根据用户权限设置可访问路由
+
+用户注册功能
+
+功能概述
+实现新用户注册，支持普通用户和管理员两种角色注册，管理员注册需要验证邀请码。
+
+实现流程
+1. 用户在Login.vue页面切换到注册模式
+2. 填写用户名、密码、邮箱等信息
+3. 选择角色类型(普通用户/管理员)
+4. 发送邮箱验证码进行邮箱验证
+5. 提交注册信息到后端
+6. 后端验证用户信息并创建新用户
+7. 注册成功后跳转到个人信息完善页面
+
+关键代码示例
+【文件路径：pet/src/views/Login.vue：onRegister方法】
+onRegister() {
+  this.$refs.registerForm.validate((valid) => {
+    if (valid) {
+      // 验证邮箱验证码
+      if (this.registerForm.code != this.emailCode) {
+        this.$message({
+          type: 'error',
+          message: '验证码不正确'
+        });
+        return;
+      }
+      // 验证管理员邀请码
+      if (this.registerForm.role == 'ADMIN') {
+        if (this.registerForm.invitationCode != this.adminVitationCode) {
+          this.$message({
+            type: 'error',
+            message: '邀请码错误'
+          });
+          return;
+        }
+      }
+      // 发送注册请求
+      request.post("/user", this.registerForm).then(res => {
+        if (res.code == '0') {
+          this.$message({
+            type: 'success',
+            message: "注册成功",
+          })
+          this.$router.push({
+            path: '/completeInfo',
+            query: { registerUser: res.data }
+          });
+        } else {
+          this.$message({
+            type: 'error',
+            message: res.msg
+          });
+        }
+      })
+    }
+  });
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：createUser方法】
+@PostMapping
+public Result<?> createUser(@RequestBody User user) {
+  // 检查用户名是否已存在
+  Long checkUsername = userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getUsername, user.getUsername()));
+  if (checkUsername > 0) {
+    return Result.error("-1", "注册失败，用户名已存在");
+  }
+  
+  // 检查邮箱是否已存在
+  Long checkEmail = userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getEmail, user.getEmail()));
+  if (checkEmail > 0) {
+    return Result.error("-1", "注册失败，邮箱已存在");
+  }
+  
+  // 设置默认密码和角色
+  if(!StringUtils.isNotBlank(user.getPassword())){
+    user.setPassword(DEFAULT_PWD);
+  }
+  if(!StringUtils.isNotBlank(user.getRole())){
+    user.setRole(UserRole.USER.getValue());
+  }
+  
+  // 保存用户信息
+  int res = userMapper.insert(user);
+  if (res > 0) {
+    return Result.success(user);
+  } else {
+    return Result.error("-1", "注册失败");
+  }
+}
+
+功能实现细节
+1. 用户名长度必须在3-20个字符之间
+2. 密码长度必须在6-20个字符之间
+3. 邮箱格式必须符合标准邮箱格式
+4. 邮箱验证码在60秒内有效，且只能发送一次
+5. 管理员角色注册需要填写特定的邀请码(默认为123456)
+6. 验证通过后创建新用户，并设置默认角色为普通用户
+
+与其他模块的交互
+1. 与邮箱验证模块交互，发送验证码并验证
+2. 与用户管理接口交互，检查用户名是否已存在
+3. 与用户管理接口交互，创建新用户
+4. 与个人信息完善页面交互，注册成功后跳转
+
+密码修改功能
+
+功能概述
+允许已登录用户修改自己的密码，需要验证旧密码。
+
+实现流程
+1. 用户访问密码修改页面(Password.vue)
+2. 输入旧密码、新密码和确认密码
+3. 前端验证新密码格式和两次输入是否一致
+4. 发送密码修改请求到后端
+5. 后端验证旧密码是否正确
+6. 更新用户密码
+7. 返回修改结果
+8. 修改成功后重新登录
+
+关键代码示例
+【文件路径：pet/src/views/Password.vue：submitForm方法】
+submitForm() {
+  this.$refs.passwordForm.validate((valid) => {
+    if (valid) {
+      request.put('/user/password/' + this.userInfo.id, this.passwordForm).then(response => {
+        if (response.code == '0') {
+          this.$message({
+            type: 'success',
+            message: '密码修改成功!请重新登录！',
+          });
+          this.resetForm();
+          sessionStorage.removeItem("user");
+          this.$router.push({ path: '/login'});
+        } else {
+          this.$message({
+            type: 'error',
+            message: response.msg,
+          });
+        }
+      });
+    }
+  });
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：updatePassword方法】
+@PutMapping("/password/{id}")
+public Result<?> updatePassword(@PathVariable int id, @RequestBody UserPasswordUpdate userPasswordUpdate){
+  User oldUser = userMapper.selectById(id);
+  if(oldUser==null){
+    return Result.error("-1","用户不存在");
+  }else{
+    // 验证旧密码
+    if(userPasswordUpdate.getOldPassword().equals(oldUser.getPassword())){
+      oldUser.setPassword(userPasswordUpdate.getNewPassword());
+      int res = userMapper.updateById(oldUser);
+      if(res>0){
+        return Result.success();
+      }else{
+        return Result.error("-1","修改失败,请联系管理员");
+      }
+    }else{
+      return Result.error("-1","旧密码错误,请重试！");
+    }
+  }
+}
+
+功能实现细节
+1. 密码修改表单包含旧密码、新密码和确认密码三个字段
+2. 新密码必须大于6位，且两次输入必须一致
+3. 前端通过自定义验证规则验证密码格式和一致性
+4. 后端验证旧密码是否正确
+5. 密码修改成功后清除登录状态，要求用户重新登录
+
+与其他模块的交互
+1. 与用户接口交互，验证旧密码和更新新密码
+2. 与登录模块交互，修改成功后重新登录
+
+密码找回功能
+
+功能概述
+允许用户通过邮箱验证找回密码，重新设置新密码。
+
+实现流程
+1. 用户访问密码找回页面(Forget.vue)
+2. 输入注册邮箱
+3. 发送验证码到邮箱
+4. 用户输入验证码和新密码
+5. 提交重置密码请求
+6. 后端验证邮箱和验证码
+7. 更新用户密码
+8. 返回重置结果
+
+关键代码示例
+【文件路径：pet/src/views/Forget.vue：onResetPassword方法】
+onResetPassword() {
+  this.$refs.resetForm.validate((valid) => {
+    if (valid) {
+      if (this.resetForm.code != this.emailCode) {
+        this.$message({
+          type: 'error',
+          message: '验证码不正确'
+        });
+        return;
+      }
+      // 发送重置密码请求到后端
+      request.get("/user/forget", {
+        params: {
+          email: this.resetForm.email,
+          newPassword: this.resetForm.newPassword,
+        },
+      }).then(res => {
+        if (res.code == '0') {
+          this.$message({
+            type: 'success',
+            message: "密码重置成功"
+          });
+          this.$router.push("/login");
+        } else {
+          this.$message({
+            type: 'error',
+            message: res.msg
+          });
+        }
+      });
+    }
+  });
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：forgetPassword方法】
+@GetMapping("/forget")
+public Result<?> forgetPassword(@RequestParam(defaultValue = "") String email, @RequestParam(defaultValue = "") String newPassword){
+  User user = new User();
+  if(StringUtils.isNotBlank(email)) {
+    user.setEmail(email);
+  }
+  List<User> userList = userMapper.selectList(new QueryWrapper<User>().eq("email", user.getEmail()));
+  if(userList==null|| userList.isEmpty()){
+    return Result.error("-1","该邮箱不存在");
+  }else{
+    User oldUser =userList.get(0);
+    if(StringUtils.isNotBlank(newPassword)) {
+      oldUser.setPassword(newPassword);
+      int res = userMapper.updateById(oldUser);
+      if (res > 0) {
+        return Result.success();
+      } else {
+        return Result.error("-1", "更新失败,请联系管理员");
+      }
+    }else{
+      return Result.error("-1", "更新异常,请联系管理员");
+    }
+  }
+}
+
+功能实现细节
+1. 密码找回页面包含邮箱、验证码和新密码三个字段
+2. 验证码通过邮件发送，有效期60秒
+3. 验证码发送后按钮禁用，显示倒计时
+4. 后端根据邮箱查询用户，验证邮箱是否存在
+5. 验证通过后更新用户密码
+6. 重置成功后跳转到登录页面
+
+与其他模块的交互
+1. 与邮箱验证模块交互，发送验证码并验证
+2. 与用户接口交互，根据邮箱查询用户并更新密码
+3. 与登录模块交互，重置成功后跳转到登录页面
+
+个人信息管理功能
+
+功能概述
+允许用户查看和修改个人资料，包括头像、姓名、性别、电话、邮箱和地址等信息。普通用户还可以查看和充值账户余额。
+
+实现流程
+1. 用户访问个人信息页面(PersonInfo.vue)
+2. 页面显示用户当前信息
+3. 用户可以上传新头像或修改个人资料
+4. 提交修改请求
+5. 后端更新用户信息
+6. 返回更新结果
+7. 更新本地存储的用户信息
+
+关键代码示例
+【文件路径：pet/src/views/PersonInfo.vue：update方法】
+update() {
+  this.$refs.userInfoForm.validate((valid) => {
+    if (valid) {
+      request.put("/user/" + this.userInfo.id, this.userInfo).then(response => {
+        if (response.code == '0') {
+          this.$message({
+            type: 'success',
+            message: '信息保存成功!',
+          })
+          sessionStorage.setItem("user", JSON.stringify(this.userInfo))
+          this.$emit("update:user", this.userInfo)
+        } else {
+          this.$message({
+            type: 'error',
+            message: response.msg
+          })
+        }
+      })
+    } else {
+      return false;
+    }
+  });
+}
+
+【文件路径：pet/src/views/PersonInfo.vue：handleRecharge方法】
+handleRecharge() {
+  this.$refs.rechargeForm.validate((valid) => {
+    if (valid) {
+      this.rechargeLoading = true;
+      // 调用后端接口更新余额
+      request.put('/user/recharge', {
+        userId: this.userInfo.id,
+        amount: this.rechargeForm.amount
+      }).then(response => {
+        this.rechargeLoading = false;
+        if (response.code === '0') {
+          // 更新成功
+          this.userInfo.account = newBalance;
+          this.$message({
+            type: 'success',
+            message: `充值成功，账户余额已增加${this.rechargeForm.amount}元`
+          });
+          // 更新本地存储的用户信息
+          sessionStorage.setItem("user", JSON.stringify(this.userInfo));
+          // 关闭对话框
+          this.rechargeDialogVisible = false;
+        } else {
+          this.$message.error(response.msg || '充值失败，请稍后再试');
+        }
+      })
+    }
+  });
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：updateUser方法】
+@PutMapping("/{id}")
+public Result<?> updateUser(@PathVariable int id, @RequestBody User user) {
+  user.setId(id);
+  int res = userMapper.updateById(user);
+  if (res > 0) {
+    return Result.success(user);
+  } else {
+    return Result.error("-1", "更新失败");
+  }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：rechargeUserBalance方法】
+@PutMapping("/recharge")
+public Result<?> rechargeUserBalance(@RequestBody Map<String, Object> params) {
+  Integer userId = (Integer) params.get("userId");
+  Double amount = Double.parseDouble(params.get("amount").toString());
+  
+  if (userId == null || amount == null || amount <= 0) {
+    return Result.error("-1", "参数错误或充值金额不正确");
+  }
+  
+  // 获取用户信息
+  User user = userMapper.selectById(userId);
+  if (user == null) {
+    return Result.error("-1", "用户不存在");
+  }
+  
+  // 更新用户余额
+  double oldBalance = user.getAccount() != null ? user.getAccount() : 0;
+  double newBalance = oldBalance + amount;
+  user.setAccount(newBalance);
+  
+  int res = userMapper.updateById(user);
+  if (res > 0) {
+    // 返回更新后的用户信息
+    Map<String, Object> result = new HashMap<>();
+    result.put("userId", userId);
+    result.put("newBalance", newBalance);
+    result.put("addedAmount", amount);
+    
+    return Result.success(result);
+  } else {
+    return Result.error("-1", "充值失败，请稍后再试");
+  }
+}
+
+功能实现细节
+1. 个人信息页面显示用户头像、用户名、姓名、性别、邮箱、电话、角色和地址信息
+2. 用户名不可修改，其他信息可以修改
+3. 头像上传支持JPG和PNG格式，大小限制为2MB
+4. 普通用户显示账户余额和充值选项
+5. 充值金额范围为10-10000元，支持支付宝、微信和银行卡三种支付方式
+6. 个人信息更新成功后，同步更新本地存储的用户信息
+
+与其他模块的交互
+1. 与文件上传接口交互，上传用户头像
+2. 与用户接口交互，更新用户信息
+3. 与余额充值接口交互，增加用户账户余额
+
+用户管理功能(管理员功能)
+
+功能概述
+管理员可以查看、添加、编辑和删除用户信息，并支持按条件筛选用户和导出用户数据。
+
+实现流程
+1. 管理员访问用户管理页面(UserManager.vue)
+2. 页面显示用户列表，支持分页显示
+3. 管理员可以根据用户名、姓名、角色和性别筛选用户
+4. 管理员可以添加新用户、编辑现有用户信息或删除用户
+5. 管理员可以选择多个用户进行批量删除
+6. 管理员可以导出用户数据为不同格式的文件
+
+关键代码示例
+【文件路径：pet/src/views/UserManager.vue：fetchData方法】
+fetchData() {
+  this.listLoading = true
+  Request.get("/user/page", {
+    params: {
+      username: this.listQuery.username,
+      name: this.listQuery.name,
+      sex: this.listQuery.sex,
+      role: this.listQuery.role,
+      currentRole: this.userInfo.role,
+      currentPage: this.listQuery.currentPage,
+      size: this.listQuery.pageSize,
+    }
+  }).then(response => {
+    const data = response.data;
+    if (response.code === '0') {
+      this.total = data.total
+      this.tableData = data.records
+    }
+  })
+  this.listLoading = false
+}
+
+【文件路径：pet/src/views/UserManager.vue：handleAdd方法】
+handleAdd(formName) {
+  this.$refs[formName].validate(valid => {
+    if (valid) {
+      Request.post("/user", this.dialogForm).then(response => {
+        if (response.code == 0) {
+          this.$message({
+            showClose: true,
+            message: '用户添加成功，默认密码为' + response.data.password,
+            type: 'success',
+          });
+          this.fetchData()
+        } else {
+          this.$message({
+            showClose: true,
+            message: response.msg,
+            type: 'error',
+          });
+        }
+      });
+      this.formVisibleAdd = false
+      return true;
+    } else {
+      this.isSubmit = false
+      return false
+    }
+  })
+}
+
+【文件路径：pet/src/views/UserManager.vue：handleDelete方法】
+handleDelete(index, row) {
+  this.$confirm('此操作将删除选中数据, 是否继续?', '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => {
+    Request.delete("/user/" + row.id).then(response => {
+      if (response.code == 0) {
+        this.$message({
+          type: 'success',
+          message: '删除成功!'
+        })
+        this.onReset()
+      } else {
+        this.$message({
+          type: 'success',
+          error: '删除失败!'
+        })
+      }
+    });
+  }).catch(() => {
+    this.$message({
+      type: 'info',
+      message: '已取消删除'
+    })
+  })
+}
+
+【文件路径：pet/src/views/UserManager.vue：batchDelete方法】
+batchDelete() {
+  if (this.multipleSelection.length < 1) {
+    this.$message({
+      message: '请先选择要删除的数据！',
+      type: 'warning'
+    })
+  } else {
+    Request.delete(`/user/deleteBatch?ids=${this.multipleSelection.join(',')}`).then(res => {
+      if (res.code === '0') {
+        this.$message({
+          showClose: true,
+          message: '批量删除成功',
+          type: 'success'
+        });
+        this.onReset()
+      }
+      else {
+        this.$message({
+          showClose: true,
+          message: res.msg,
+          type: 'error',
+        });
+      }
+    })
+  }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/UserController.java：getUsersByPage方法】
+@GetMapping("/page")
+public Result<?> getUsersByPage(
+  @RequestParam(defaultValue = "") String username,
+  @RequestParam(defaultValue = "")String sex,
+  @RequestParam(defaultValue = "")String name,
+  @RequestParam(defaultValue = "")String role,
+  @RequestParam(defaultValue = "")String currentRole,
+  @RequestParam(defaultValue = "1") Integer currentPage,
+  @RequestParam(defaultValue = "10") Integer size
+) {
+  LambdaQueryWrapper<User> queryWrapper = Wrappers.lambdaQuery();
+  if(currentRole.equals(UserRole.ADMIN.getValue())){
+    queryWrapper.eq(User::getRole,UserRole.USER.getValue());
+  }else if(currentRole.equals(UserRole.SUPER_ADMIN.getValue())){
+    queryWrapper.in(User::getRole, Arrays.asList(UserRole.USER.getValue(),UserRole.ADMIN.getValue()));
+  }else{
+    return Result.error("-1","身份认证失败");
+  }
+  
+  // 添加查询条件
+  if (StringUtils.isNotBlank(username)) {
+    queryWrapper.like(User::getUsername, username);
+  }
+  if (StringUtils.isNotBlank(sex)) {
+    queryWrapper.eq(User::getSex, sex);
+  }
+  if (StringUtils.isNotBlank(name)) {
+    queryWrapper.like(User::getName, name);
+  }
+  if (StringUtils.isNotBlank(role)) {
+    queryWrapper.eq(User::getRole, role);
+  }
+
+  Page<User> resultPage = userMapper.selectPage(new Page<>(currentPage, size), queryWrapper);
+  return Result.success(resultPage);
+}
+
+功能实现细节
+1. 用户管理页面显示用户列表，包含编号、用户名、姓名、头像、角色、性别、电话、邮箱和余额等信息
+2. 支持分页显示，默认每页10条记录
+3. 支持按用户名、姓名、角色和性别筛选用户
+4. 添加用户时可以设置用户名、角色和邮箱，默认密码配置在服务器端
+5. 编辑用户时可以修改用户头像、用户名、姓名、角色、性别、电话和邮箱
+6. 支持单个删除和批量删除用户
+7. 支持导出用户数据为Excel、CSV和TXT格式
+8. 不同角色的管理员看到的用户列表不同:
+   - 普通管理员(ADMIN)只能看到普通用户(USER)
+   - 超级管理员(SUPER_ADMIN)能看到普通用户和普通管理员
+
+与其他模块的交互
+1. 与文件上传接口交互，上传用户头像
+2. 与用户接口交互，获取、添加、更新和删除用户信息
+3. 与Excel导出工具交互，导出用户数据为不同格式的文件 

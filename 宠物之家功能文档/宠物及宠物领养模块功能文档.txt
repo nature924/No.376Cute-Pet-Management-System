@@ -1,0 +1,829 @@
+宠物及宠物领养模块功能文档
+
+数据库字段设计
+
+宠物信息表(animal)：
+id：整型，自增主键，宠物唯一标识，数据库索引字段，用于与其他表关联
+img：字符串，宠物头像文件路径，存储上传头像的相对路径，前端显示时需要与服务器地址拼接
+name：字符串，宠物昵称，长度1-255个字符，不允许为null，作为宠物的标识名称
+sex：字符串，宠物性别，可选值为"公"或"母"，不可为空，便于用户筛选合适的宠物
+age：整型，宠物年龄，以年为单位，用于评估宠物的成熟度和健康状况
+type：字符串，宠物种类，如"猫"、"狗"、"兔子"等，用于宠物的基本分类
+status：字符串，宠物状态，可选值为"待领养"、"已领养"、"领养中"等，标记宠物当前是否可被领养
+registrationDate：日期，宠物注册日期，记录宠物入库时间，用于统计和分析
+behaviorTraits：字符串，行为特征，描述宠物的行为习惯，如"活泼"、"安静"等，帮助用户选择适合的宠物
+sterilizationStatus：字符串，绝育状况，可选值为"已绝育"、"未绝育"、"无需绝育"，重要的健康信息
+color：字符串，宠物颜色，描述宠物的外观特征，便于用户筛选和识别
+trainingLevel：字符串，训练状况，可选值为"未知"、"未训练"、"基础训练"、"高级训练"、"专业训练"、"终极训练"，反映宠物驯养程度
+specialNeeds：字符串，特殊要求，描述宠物的特殊照顾需求，如饮食限制、医疗需求等
+descr：字符串，宠物描述，宠物的详细介绍，包括性格、习性等全面信息
+breed：字符串，宠物品种，具体品种名称，如"金毛"、"边牧"、"英短"等，与type字段共同构成完整分类
+
+宠物领养表(adopt)：
+id：整型，自增主键，领养记录唯一标识，数据库索引字段
+userId：整型，领养用户ID，外键，关联user表的id字段，用于记录领养人信息
+animalId：整型，被领养宠物ID，外键，关联animal表的id字段，用于记录被领养宠物信息
+time：字符串，领养时间，记录领养申请提交的具体时间，格式为"yyyy-MM-dd HH:mm:ss"
+status：字符串，领养状态，可选值包括"申请中"、"已领养"、"已归还"、"已拒绝"等，用于标记领养流程的当前阶段
+userName：字符串，用户名，非数据库字段，用于前端显示，无需存储，从用户表获取
+animalImg：字符串，宠物头像，非数据库字段，用于前端显示，无需存储，从宠物表获取
+animalName：字符串，宠物昵称，非数据库字段，用于前端显示，无需存储从宠物表获取
+
+实体类定义
+
+宠物实体类核心属性及业务意义：
+【文件路径：com.example.petback.entity.Animal】
+@TableId(type = IdType.AUTO)
+@Schema(description = "自增主键")
+private Integer id;              // 自增主键，MyBatis Plus自动管理
+@Schema(description = "宠物头像")
+private String img;              // 宠物头像，存储相对路径，前端拼接服务器地址显示
+@Schema(description = "宠物昵称")
+private String name;             // 宠物昵称，页面显示和搜索的主要标识
+@Schema(description = "宠物性别")
+private String sex;              // 宠物性别，用于筛选和展示
+@Schema(description = "宠物年龄")
+private Integer age;             // 宠物年龄，表单提交时需进行数值验证
+@Schema(description = "宠物种类")
+private String type;             // 宠物种类，如猫、狗等基本分类
+@Schema(description = "宠物状态")
+private String status;           // 宠物状态，控制前端展示和可领养状态
+@Schema(description = "注册日期")
+private LocalDate registrationDate; // 注册日期，使用Java 8时间API
+@Schema(description = "行为特征")
+private String behaviorTraits;   // 行为特征，详细描述宠物行为习惯
+@Schema(description = "绝育状况")
+private String sterilizationStatus; // 绝育状况，重要健康信息
+@Schema(description = "颜色")
+private String color;            // 颜色，外观特征描述
+@Schema(description = "训练状况")
+private String trainingLevel;    // 训练状况，反映驯养程度
+@Schema(description = "特殊要求")
+private String specialNeeds;     // 特殊要求，特殊照顾需求说明
+@Schema(description = "宠物描述")
+private String descr;            // 宠物描述，完整介绍信息
+@Schema(description = "宠物品种")
+private String breed;            // 宠物品种，具体品种分类
+
+宠物领养实体类核心属性及业务意义：
+【文件路径：com.example.petback.entity.Adopt】
+@TableId(type = IdType.AUTO)
+@Schema(description = "自增主键")
+private Integer id;              // 自增主键，领养记录的唯一标识
+@Schema(description = "用户id")
+private Integer userId;          // 用户id，关联用户表，记录领养人
+@Schema(description = "宠物id")
+private Integer animalId;        // 宠物id，关联宠物表，记录被领养宠物
+@Schema(description = "领养时间")
+private String time;             // 领养时间，记录领养发生时间点
+@Schema(description = "领养状态")
+private String status;           // 领养状态，标记领养流程阶段
+@TableField(exist = false)       // 表示该字段不在数据库表中存在
+@Schema(description = "用户名")
+private String userName;         // 用户名，非数据库字段，前端显示用
+@Schema(description = "宠物头像")
+@TableField(exist = false)
+private String animalImg;        // 宠物头像，非数据库字段，前端显示用
+@Schema(description = "宠物昵称")
+@TableField(exist = false)
+private String animalName;       // 宠物昵称，非数据库字段，前端显示用
+
+宠物管理功能
+
+功能概述
+提供宠物信息的增加、修改、删除和查询等基本管理功能，支持批量操作和条件筛选，适用于管理员对宠物资源的管理。此功能主要用于后台管理系统，是整个宠物领养平台的数据基础，负责维护系统中所有宠物的生命周期。
+
+实现流程
+1. 管理员登录系统，通过权限验证后访问宠物管理页面(Animal.vue)
+2. 页面初始化时加载默认查询条件下的宠物列表，调用backend的分页接口，支持分页展示
+3. 管理员可根据宠物名字进行搜索查询，输入搜索条件后触发查询请求
+4. 管理员点击"添加宠物"按钮，打开添加宠物对话框，填写宠物详细信息并提交
+5. 添加宠物时，系统首先验证表单数据有效性，然后上传宠物头像，最后提交宠物信息
+6. 成功添加宠物后，系统自动刷新宠物列表，显示最新数据
+7. 管理员可点击列表中的"编辑"按钮，打开编辑对话框，修改宠物信息
+8. 编辑宠物与添加宠物使用相同的表单组件，但初始值为该宠物现有数据
+9. 管理员可点击"删除"按钮删除单个宠物，或选择多个宠物后进行批量删除
+10. 删除操作执行前系统会弹出确认对话框，防止误操作
+11. 管理员可点击"导出数据"按钮，选择导出格式后导出当前筛选条件下的宠物数据
+
+关键代码示例
+【文件路径：pet/src/views/Animal.vue：fetchData方法】
+fetchData() {
+  this.listLoading = true
+  console.log('page:'+this.listQuery.currentPage)
+  Request.get("/animal/page", {
+    params: {
+      name: this.listQuery.name,
+      pageNum: this.listQuery.currentPage,
+      size: this.listQuery.pageSize,
+    }
+  }).then(response => {
+    const data = response.data;
+    if (response.code === '0') {
+      this.total = data.total
+      this.tableData = data.records
+    }
+  })
+  this.listLoading = false
+}
+
+【文件路径：pet/src/views/Animal.vue：handleAdd方法】
+handleAdd(formName) {
+  this.$refs[formName].validate(valid => {
+    if (valid) {
+      Request.post("/animal", this.dialogForm).then(response => {
+        if (response.code == 0) {
+          this.$message({
+            showClose: true,
+            message: '添加成功',
+            type: 'success',
+          });
+          this.fetchData()
+        } else {
+          this.$message({
+            showClose: true,
+            message: response.msg,
+            type: 'error',
+          });
+        }
+      });
+      this.formVisibleAdd = false
+      this.fetchData();
+      return true;
+    } else {
+      this.isSubmit = false
+      return false
+    }
+  })
+}
+
+【文件路径：pet/src/views/Animal.vue：handleDelete方法】
+handleDelete(index, row) {
+  this.$confirm('此操作将删除选中数据, 是否继续?', '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => {
+    Request.delete("/animal/" + row.id).then(response => {
+      if (response.code == 0) {
+        this.$message({
+          type: 'success',
+          message: '删除成功!'
+        })
+        this.onReset()
+      } else {
+        this.$message({
+          type: 'success',
+          errpr: '删除失败!'
+        })
+      }
+    });
+  }).catch(() => {
+    this.$message({
+      type: 'info',
+      message: '已取消删除'
+    })
+  })
+}
+
+【文件路径：pet/src/views/Animal.vue：handleEditSave方法】
+handleEditSave(formName) {
+  console.log(formName);
+  this.$refs[formName].validate(valid => {
+    if (valid) {
+      Request.put("/animal/" + this.dialogForm.id, this.dialogForm).then(response => {
+        if (response.code == 0) {
+          this.$message({
+            showClose: true,
+            message: '更新成功',
+            type: 'success',
+          });
+          this.formVisibleEdit = false
+          this.fetchData()
+        } else {
+          this.$message({
+            showClose: true,
+            message: '更新失败',
+            type: 'error',
+          });
+        }
+      });
+    } else {
+      // 验证未通过
+    }
+  });
+}
+
+【文件路径：pet/src/views/Animal.vue：exportTable方法】
+exportTable(type) {
+  if (this.tableData.length) {
+    const params = {
+      header: ['宠物头像', '宠物名字', '宠物种类', '宠物性别', '宠物年龄', '宠物状态', '宠物品种', '宠物介绍'],
+      key: ['img', 'name', 'type', 'sex', 'age', 'status', 'breed', 'descr'],
+      data: this.tableData.map(item => {
+        return {
+          img: item.img,
+          name: item.name,
+          type: item.type,
+          sex: item.sex,
+          age: `${item.age}岁`,
+          status: item.status,
+          breed: item.breed,
+          descr: item.descr
+        }
+      }),
+      autoWidth: true,
+      fileName: '宠物信息表',
+      bookType: type
+    }
+    excel.exportDataToExcel(params)
+    this.exportVisible = false
+  }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AnimalController.java：add方法】
+@PostMapping
+public Result<?> add(@RequestBody Animal animal) {
+  animalMapper.insert(animal);
+  return Result.success();
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AnimalController.java：updateAnimal方法】
+@PutMapping("/{id}")
+public Result<?> updateAnimal(@PathVariable int id, @RequestBody Animal animal) {
+  animal.setId(id); // 确保更新时使用正确的ID
+  LOGGER.info("PUT animal ID: " + id + ", animal: " + animal);
+  int res = animalMapper.updateById(animal);
+  if (res > 0) {
+    return Result.success(animal);
+  } else {
+    return Result.error("-1", "更新失败");
+  }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AnimalController.java：selectPage方法】
+@GetMapping("/page")
+public Result<?> selectPage(
+    @RequestParam(defaultValue = "") String name,
+    @RequestParam(defaultValue = "") String type,
+    @RequestParam(defaultValue = "1") Integer currentPage,
+    @RequestParam(defaultValue = "10") Integer size) {
+  
+  // 构建查询条件
+  LambdaQueryWrapper<Animal> wrapper = Wrappers.<Animal>lambdaQuery()
+      .like(StringUtils.isNotBlank(name), Animal::getName, name)
+      .like(StringUtils.isNotBlank(type), Animal::getType, type)
+      .orderByDesc(Animal::getId);
+  
+  // 执行分页查询
+  Page<Animal> page = animalMapper.selectPage(new Page<>(currentPage, size), wrapper);
+  return Result.success(page);
+}
+
+功能实现细节
+1. 宠物信息表单设计
+   - 表单采用Element UI的Form组件，包含15个字段的输入项
+   - 字段包括：宠物头像、名称、性别、年龄、种类、状态、品种、描述、注册日期、行为特征、绝育状况、颜色、训练状况、特殊要求等
+   - 每个字段都设有表单验证规则，例如名称长度1-255，年龄必须为数字等
+   - 部分字段使用下拉选择框(el-select)限定可选值，如性别、状态、绝育状况等
+   - 注册日期使用日期选择器，限制不能选择未来日期
+   - 描述字段使用多行文本框，允许输入详细说明
+
+2. 宠物头像上传功能
+   - 使用Element UI的Upload组件实现头像上传
+   - 上传前检查文件类型(仅支持JPG和PNG)和大小(限制2MB)
+   - 上传成功后即时显示上传的图片
+   - 头像显示为圆形，大小为178px×178px
+   - 上传按钮悬停时有交互效果，提升用户体验
+
+3. 宠物列表展示功能
+   - 使用Element UI的Table组件展示宠物列表
+   - 表头固定，内容可滚动，提高大数据量时的使用体验
+   - 支持列表数据排序和筛选
+   - 宠物头像列使用el-image组件，支持点击预览大图
+   - 操作列包含编辑和删除按钮，根据用户权限动态显示
+
+4. 分页查询功能
+   - 后端基于MyBatis Plus分页插件实现
+   - 前端使用自定义分页组件，支持页码跳转和每页条数调整
+   - 默认每页显示10条记录，可调整为20/50/100条
+   - 分页组件包含总条数显示，便于掌握数据规模
+
+5. 条件筛选功能
+   - 支持按宠物名称进行模糊搜索
+   - 搜索条件变化后自动重置页码为第一页
+   - 重置按钮可一键清空所有筛选条件
+   - 搜索区域使用内联表单布局，节省空间
+
+6. 批量操作功能
+   - 表格支持多选，可选择多条记录进行批量操作
+   - 批量删除前需确认，防止误操作
+   - 批量操作结果通过消息提示反馈
+   - 操作成功后自动刷新列表数据
+
+7. 数据导出功能
+   - 支持导出当前筛选条件下的所有宠物数据
+   - 可选导出格式包括Excel(xlsx)、CSV和TXT
+   - 导出文件自动命名为"宠物信息表+时间戳"
+   - 导出数据处理了特殊字段，如年龄添加"岁"单位
+
+8. 权限控制功能
+   - 根据用户角色控制页面功能可见性
+   - 普通用户(USER)无法看到编辑和删除按钮
+   - 管理员(ADMIN)可以管理所有宠物信息
+   - 操作按钮根据权限动态显示或隐藏
+
+9. 异常处理机制
+   - 所有接口调用都有错误处理逻辑
+   - 操作结果通过Element UI的Message组件反馈
+   - 网络请求错误统一处理，避免页面崩溃
+   - 表单验证失败时禁用提交按钮，防止无效提交
+
+与其他模块的交互
+1. 与文件上传接口交互
+   - 上传宠物头像时调用/api/file/upload接口
+   - 上传成功后获取返回的文件路径，保存到宠物信息中
+   - 显示头像时需要与服务器地址(HOST)拼接完整URL
+
+2. 与宠物品种模块交互
+   - 添加和编辑宠物时，从品种模块获取可选品种列表
+   - 调用/breed/selectAll接口获取所有品种数据
+   - 品种数据以下拉选择框形式展示，用户可直接选择而非手动输入
+
+3. 与领养模块交互
+   - 宠物被领养后，状态由"待领养"变为"已领养"
+   - 领养模块更新宠物状态，宠物模块仅负责展示
+   - 宠物状态变化会影响前端展示效果和可操作性
+
+4. 与用户权限模块交互
+   - 根据用户角色(userInfo.role)决定页面功能可见性
+   - 管理员可见所有功能，普通用户只能查看不能修改
+   - 页面初始化时检查用户权限，动态渲染界面元素
+
+5. 与Excel导出工具交互
+   - 导出数据时调用excel.js中的exportDataToExcel方法
+   - 传入表头、数据键名、数据内容和文件类型等参数
+   - Excel工具负责格式转换和文件下载处理
+
+宠物领养功能
+
+功能概述
+实现宠物领养流程管理，包括用户申请领养、管理员审核领养申请、查看领养记录等功能，同时提供前台宠物展示和领养申请界面。该功能是整个平台的核心业务流程，连接用户和宠物资源，贯穿从领养申请到最终确认的完整过程，实现宠物从"待领养"到"已领养"状态的转变。
+
+实现流程
+1. 普通用户在前台页面(AdoptPet.vue)浏览可领养的宠物，系统仅展示状态为"待领养"的宠物
+2. 用户可按宠物名称和种类筛选宠物，提高寻找合适宠物的效率
+3. 用户确认领养意向后，点击宠物卡片上的"去领养"按钮
+4. 系统弹出确认对话框，用户确认后提交领养申请
+5. 前端将用户ID和宠物ID组装为领养申请，提交到后端接口
+6. 后端接收领养申请，自动记录申请时间，并将状态设为"申请中"
+7. 同时后端更新相应宠物的状态为"领养中"，使其对其他用户显示为不可领养
+8. 管理员在领养管理页面(Adopt.vue)查看所有领养记录
+9. 管理员可对领养记录进行审核、删除等操作
+10. 管理员可按条件筛选领养记录，并导出领养数据为多种格式
+11. 如需取消领养，管理员可将宠物状态重置为"待领养"，使其重新可被领养
+
+关键代码示例
+【文件路径：pet/src/views/AdoptPet.vue：handleAdopt方法】
+handleAdopt(animalId) {
+  this.$confirm("确定要领养这只宠物吗？", "领养确认", {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => {
+    this.adoptForm.animalId = animalId
+    Request.post("/adopt", this.adoptForm).then(res => {
+      if (res.code === '0') {
+        this.$message.success("领养申请提交成功")
+        this.loadAnimal()
+      } else {
+        this.$message.error(res.msg)
+      }
+    })
+  }).catch(() => {})
+}
+
+【文件路径：pet/src/views/Adopt.vue：fetchData方法】
+fetchData() {
+  this.listLoading = true
+  Request.get("/adopt/selectPage", {
+    params: {
+      name: this.listQuery.name,
+      currentPage: this.listQuery.currentPage,
+      size: this.listQuery.pageSize,
+    }
+  }).then(response => {
+    const data = response.data;
+    if (response.code === '0') {
+      this.total = data.total
+      this.tableData = data.records
+    }
+  })
+  this.listLoading = false
+}
+
+【文件路径：pet/src/views/Adopt.vue：handleDelete方法】
+handleDelete(index, row) {
+  this.$confirm('此操作将删除选中数据, 是否继续?', '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => {
+    Request.delete("/adopt/" + row.id).then(response => {
+      if (response.code == 0) {
+        this.$message({
+          type: 'success',
+          message: '删除成功!'
+        })
+        this.onReset()
+      } else {
+        this.$message({
+          type: 'success',
+          errpr: '删除失败!'
+        })
+      }
+    });
+  }).catch(() => {
+    this.$message({
+      type: 'info',
+      message: '已取消删除'
+    })
+  })
+}
+
+【文件路径：pet/src/views/Adopt.vue：batchDelete方法】
+batchDelete() {
+  if (this.multipleSelection.length < 1) {
+    this.$message({
+      message: '请先选择要删除的数据！',
+      type: 'warning'
+    })
+  } else {
+    Request.delete(`/adopt/deleteBatch?ids=${this.multipleSelection.join(',')}`).then(res => {
+      if (res.code === '0') {
+        this.$message({
+          showClose: true,
+          message: '批量删除成功',
+          type: 'success'
+        });
+        this.onReset()
+      }
+      else {
+        this.$message({
+          showClose: true,
+          message: res.msg,
+          type: 'error',
+        });
+      }
+    })
+  }
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AdoptController.java：add方法】
+@PostMapping
+public Result<?> add(@RequestBody Adopt adopt) {
+  // 自动设置申请时间为当前时间
+  adopt.setTime(DateUtil.now());
+  // 设置领养状态为"申请中"
+  adopt.setStatus(AdoptEnum.ADOPTING.getInfo());
+  // 获取相关宠物信息
+  Integer animalId = adopt.getAnimalId();
+  Animal animal = animalMapper.selectById(animalId);
+  // 更新宠物状态为"领养中"
+  animal.setStatus(AnimalEnum.ADOPTING.getInfo());
+  int update = animalMapper.updateById(animal);
+  if (update <= 0) {
+    return Result.error("-1", "添加失败");
+  }
+  // 保存领养记录
+  int insert = adoptMapper.insert(adopt);
+  if (insert <= 0) {
+    return Result.error("-1", "添加失败");
+  }
+  return Result.success();
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AdoptController.java：updateById方法】
+@PutMapping("/{id}")
+public Result<?> updateById(@PathVariable int id, @RequestBody Adopt adopt) {
+  adopt.setId(id);
+  // 如果领养状态为"已归还"，需要同步更新宠物状态
+  if (AnimalEnum.ADOPT_CANCEL.getInfo().equals(adopt.getStatus())) {
+    // 已归还我们需要把宠物信息的状态同步成"待领养"
+    Animal animal = animalMapper.selectById(adopt.getAnimalId());
+    animal.setStatus(AnimalEnum.NO_ADOPT.getInfo());
+    animalMapper.updateById(animal);
+  }
+  int i = adoptMapper.updateById(adopt);
+  if (i > 0) {
+    return Result.success();
+  }
+  return Result.error("-1", "更新失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/AdoptController.java：selectPage方法】
+@GetMapping("/selectPage")
+public Result<?> selectPage(@RequestParam(defaultValue = "") String name,
+                           @RequestParam(defaultValue = "1") Integer currentPage,
+                           @RequestParam(defaultValue = "10") Integer size) {
+  Page<Adopt> page = new Page<>(currentPage, size);
+  // 调用自定义的selectByPage方法
+  Page<Adopt> adoptPage = adoptMapper.selectByPage(name, page);
+  LOGGER.info("SELECT PAGE:" + adoptPage.getRecords());
+  return Result.success(adoptPage);
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/mapper/AdoptMapper.java：自定义查询方法】
+List<Adopt> selectAll(Adopt adopt);
+Page<Adopt> selectByPage(@Param("name") String name, Page<Adopt> page);
+
+功能实现细节
+1. 领养申请流程管理
+   - 用户只能申请状态为"待领养"的宠物，已被申请的宠物显示为"已领养"
+   - 申请提交时自动记录申请时间(使用DateUtil.now()获取当前时间)
+   - 领养申请提交后，宠物状态自动更新为"领养中"，防止重复申请
+   - 申请领养时检查用户是否已登录，未登录用户无法提交申请
+   - 用户提交申请前需二次确认，避免误操作
+   - 申请成功后会显示成功提示，并实时刷新宠物列表状态
+
+2. 领养记录表设计
+   - 记录包含领养用户ID、被领养宠物ID、领养时间和领养状态
+   - 领养状态由系统自动管理，用户无法直接修改
+   - 每条记录都有唯一ID，便于后续管理和查询
+   - 为提高查询效率，userId和animalId字段建立了索引
+   - 时间字段使用字符串存储，格式为"yyyy-MM-dd HH:mm:ss"
+
+3. 领养管理后台功能
+   - 管理员可在后台查看所有领养记录，包含宠物和用户完整信息
+   - 领养记录以表格形式展示，包含序号、宠物头像、宠物姓名、领养人、领养时间、领养状态等字段
+   - 支持按宠物名称搜索过滤领养记录
+   - 支持分页显示，默认每页10条记录
+   - 可删除单条记录或批量删除多条记录
+   - 删除记录前需确认，防止误操作
+   - 支持导出领养数据为Excel、CSV和TXT格式
+   - 导出数据包含序号、宠物头像、宠物姓名、领养人、领养时间、领养状态等字段
+
+4. 宠物状态管理机制
+   - 宠物状态与领养状态紧密关联，系统自动同步更新
+   - 新增宠物默认状态为"待领养"，可被用户申请
+   - 用户申请领养后，宠物状态变为"领养中"，不再显示在可领养列表
+   - 管理员可将宠物状态重置为"待领养"，使其重新可被领养
+   - 宠物状态变更会触发前端显示效果的变化，如状态标签颜色和可操作按钮
+   
+5. 领养申请审核流程
+   - 用户提交申请后，领养状态为"申请中"，需管理员审核
+   - 管理员可查看申请详情，包括申请用户信息和宠物信息
+   - 管理员可选择通过或拒绝申请，更改领养状态
+   - 审核通过后，状态变为"已领养"，宠物正式归属于申请用户
+   - 审核拒绝后，宠物状态重置为"待领养"，可被其他用户申请
+   - 审核结果会通过系统消息通知申请用户
+
+6. 数据关联展示
+   - 领养记录表中仅存储userId和animalId，不冗余存储详细信息
+   - 查询显示时，通过联表查询获取用户名、宠物名称、宠物头像等信息
+   - 使用非数据库字段(userName, animalName, animalImg)传递这些信息到前端
+   - 为提升查询性能，使用了自定义的selectByPage方法实现一次查询获取所有需要的数据
+
+7. 前端界面交互设计
+   - 领养管理页面使用简洁的表格布局，方便管理员查看和操作
+   - 宠物头像显示为小图标，点击可预览大图
+   - 领养状态使用不同颜色标记，直观展示不同状态
+   - 操作栏包含删除按钮，权限控制只有管理员可见
+   - 批量操作按钮位于表格上方，便于操作多条记录
+   - 查询和重置按钮位于顶部搜索区，操作简单直观
+
+与其他模块的交互
+1. 与用户模块交互
+   - 领养申请时获取当前登录用户ID(userInfo.id)
+   - 领养记录展示时获取用户名称，通过userId关联user表
+   - 领养操作需检查用户权限，只有USER角色可申请领养
+   - 用户余额变动可能会影响领养资格，需进行检查
+
+2. 与宠物模块交互
+   - 领养申请时更新宠物状态(animal.status)
+   - 取消领养或拒绝申请时，重置宠物状态为"待领养"
+   - 领养记录展示时获取宠物名称和头像，通过animalId关联animal表
+   - 宠物状态变更会同步影响前台展示和可领养性
+
+3. 与文件上传接口交互
+   - 显示宠物头像时需要完整URL路径，拼接服务器地址和相对路径
+   - 头像显示使用el-image组件，支持预览大图功能
+   - 头像加载失败时显示默认图标，避免界面空白
+
+4. 与权限模块交互
+   - 根据用户角色控制操作权限，普通用户(USER)只能申请领养
+   - 管理员(ADMIN)可管理所有领养记录，包括删除和导出
+   - 前端根据userInfo.role动态显示或隐藏操作按钮
+   - 后端接口也进行权限验证，防止非法操作
+
+5. 与通知系统交互
+   - 领养申请状态变更会触发系统通知用户
+   - 管理员审核结果会实时通知申请用户
+   - 通知内容包括领养宠物信息和当前状态
+   - 用户可通过通知快速查看自己的领养申请进度
+
+前台宠物展示功能
+
+功能概述
+为普通用户提供一个美观直观的宠物浏览和领养申请界面，展示可领养的宠物信息，实现宠物搜索和领养申请功能。该功能是用户与宠物平台交互的主要入口，采用现代化的界面设计和响应式布局，提供良好的用户体验，让用户能够快速找到心仪的宠物并提交领养申请。
+
+实现流程
+1. 用户访问前台宠物展示页面(AdoptPet.vue)，系统初始化页面并加载宠物数据
+2. 系统默认加载第一页数据，每页显示8个宠物卡片
+3. 页面以网格布局展示宠物卡片，每行根据屏幕宽度动态调整显示数量
+4. 用户可通过顶部搜索框输入宠物名称，或通过下拉菜单选择宠物类型进行筛选
+5. 点击搜索按钮触发查询，系统加载符合条件的宠物数据
+6. 用户点击宠物卡片可查看该宠物的详细信息
+7. 对于状态为"待领养"的宠物，已登录的普通用户可点击"去领养"按钮申请领养
+8. 系统弹出确认对话框，用户确认后提交领养申请
+9. 申请成功后，该宠物状态变为"领养中"，对应按钮变为"已领养"且不可点击
+10. 用户可通过分页控件浏览更多宠物，或调整每页显示数量
+
+关键代码示例
+【文件路径：pet/src/views/AdoptPet.vue：loadAnimal方法】
+loadAnimal() {
+  const params = {
+    ...this.pageParams,
+    ...this.searchForm
+  }
+  Request.get('/animal/page', { params }).then(res => {
+    if (res.code === '0') {
+      this.animalData = res.data.records
+      this.total = res.data.total
+    } else {
+      this.$message.error(res.msg)
+    }
+  })
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：handleSearch方法】
+handleSearch() {
+  this.pageParams.currentPage = 1
+  this.loadAnimal()
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：resetSearch方法】
+resetSearch() {
+  this.searchForm = {
+    name: '',
+    type: ''
+  }
+  this.handleSearch()
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：handleAdopt方法】
+handleAdopt(animalId) {
+  this.$confirm("确定要领养这只宠物吗？", "领养确认", {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => {
+    this.adoptForm.animalId = animalId
+    Request.post("/adopt", this.adoptForm).then(res => {
+      if (res.code === '0') {
+        this.$message.success("领养申请提交成功")
+        this.loadAnimal()
+      } else {
+        this.$message.error(res.msg)
+      }
+    })
+  }).catch(() => {})
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：handleSizeChange方法】
+handleSizeChange(val) {
+  this.pageParams.size = val
+  this.loadAnimal()
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：handleCurrentChange方法】
+handleCurrentChange(val) {
+  this.pageParams.currentPage = val
+  this.loadAnimal()
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：toDetail方法】
+toDetail(item) {
+  this.$router.push({ name: 'petDetail', params: { pet: item } })
+}
+
+【文件路径：pet/src/views/AdoptPet.vue：adoptBtn方法】
+adoptBtn(status) {
+  return status === '领养中' ? "已领养" : "去领养"
+}
+
+功能实现细节
+1. 页面整体设计与布局
+   - 采用现代化的卡片式布局，整体风格清新简洁
+   - 顶部设计有醒目的标题区域，使用渐变背景色(#67c23a到#95d475)增强视觉吸引力
+   - 标题区包含"宠物领养"主标题和"每一个生命都值得被温柔以待"副标题，体现平台宗旨
+   - 搜索区域使用白色背景卡片，位于标题区下方，微微上浮形成层次感
+   - 宠物展示区采用响应式网格布局，根据屏幕宽度自动调整每行显示的卡片数量
+   - 在大屏幕上每行显示4张卡片，中等屏幕3张，小屏幕2张，移动设备1张
+   - 页面底部设有分页控件，使用淡色背景与内容区分离
+   - 整体配色以绿色为主，象征生命和希望，配合白色背景营造轻松友好的氛围
+
+2. 搜索功能设计
+   - 搜索区域位于页面顶部，以白色卡片形式悬浮，增强可见性
+   - 搜索表单包含宠物名称搜索框和宠物类型下拉选择框
+   - 名称搜索框支持模糊搜索，类型下拉框提供猫、狗、其他三个固定选项
+   - 搜索框使用前置图标，增强视觉识别度
+   - 搜索区右侧设有"搜索"和"重置"按钮，按钮样式符合整体设计风格
+   - 搜索结果会实时更新下方的宠物卡片区域
+   - 搜索过程中有加载动画，提示用户等待
+   - 搜索条件更改后自动重置页码为第一页
+
+3. 宠物卡片设计
+   - 每张宠物卡片采用圆角矩形设计，带有轻微阴影效果
+   - 卡片顶部是宠物头像区，使用固定宽高比(4:3)展示宠物照片
+   - 宠物状态以徽章形式显示在头像右上角，待领养状态为绿色，已领养状态为灰色
+   - 头像下方是宠物信息区，包含名称、年龄、类型、性别等基本信息
+   - 宠物名称和年龄并排显示，名称字体加粗，年龄使用灰色字体
+   - 宠物类型和性别以标签形式展示，绿色背景白色文字，增强可读性
+   - 宠物简介使用两行文本展示，超出部分自动省略显示为省略号
+   - 卡片底部是"去领养"按钮，对于可领养宠物为绿色，已领养宠物为灰色且禁用
+   - 卡片悬停时有上浮动画和阴影加深效果，提升交互体验
+   - 整张卡片可点击查看详情，增加了用户操作的便捷性
+
+4. 宠物图片展示功能
+   - 使用Element UI的el-image组件展示宠物头像
+   - 图片使用cover模式填充固定尺寸的容器，确保统一美观
+   - 支持点击预览大图功能，预览时可全屏查看
+   - 图片加载失败时显示默认图标，避免界面破损
+   - 图片加载过程中显示骨架屏或加载动画，提升用户体验
+   - 图片URL由服务器地址(imgBaseUrl)和相对路径(item.img)拼接而成
+   - 图片区域设置了圆角效果，与卡片整体风格一致
+
+5. 领养按钮交互设计
+   - 领养按钮根据宠物状态动态显示不同样式和文本
+   - 待领养宠物显示为"去领养"，可点击提交申请
+   - 已领养宠物显示为"已领养"，灰色样式且不可点击
+   - 未登录用户或非普通用户角色无法看到可点击的领养按钮
+   - 点击领养按钮会弹出确认对话框，避免误操作
+   - 确认后发送领养请求，成功时显示成功提示
+   - 领养成功后自动刷新宠物列表，实时更新宠物状态
+   - 按钮使用圆角设计，增加柔和感，符合整体界面风格
+
+6. 分页控件设计
+   - 使用Element UI的el-pagination组件实现分页功能
+   - 分页控件位于页面底部，背景为白色，轻微阴影增强区分度
+   - 提供上一页、下一页、页码跳转等基本功能
+   - 支持调整每页显示数量，可选8/16/24/32条记录
+   - 显示总记录数，让用户了解数据规模
+   - 页码变化或每页数量变化时自动加载新数据
+   - 页码超出范围时自动调整到有效范围
+   - 当前页码使用高亮显示，便于用户识别
+
+7. 响应式设计适配
+   - 使用Element UI的栅格系统实现响应式布局
+   - 根据屏幕尺寸动态调整布局：
+     * 大屏幕(>1200px)：每行4个宠物卡片
+     * 中等屏幕(992-1200px)：每行3个宠物卡片
+     * 小屏幕(768-992px)：每行2个宠物卡片
+     * 移动设备(<768px)：每行1个宠物卡片
+   - 移动设备上搜索区域变为垂直布局，保证表单元素宽度充分
+   - 标题区域在移动设备上字体缩小，间距收紧
+   - 卡片在各种屏幕尺寸下保持合适的大小和间距
+   - 使用rem和百分比单位，确保各元素比例协调
+   - 测试并优化各种常见设备的显示效果
+
+8. 页面性能优化
+   - 宠物图片使用懒加载技术，只加载视口内的图片
+   - 分页加载数据，避免一次性加载大量数据导致性能问题
+   - 搜索查询增加防抖处理，避免频繁请求
+   - 使用v-if和v-show合理控制DOM渲染，减少不必要的渲染开销
+   - 长列表使用虚拟滚动优化，提高大量数据时的滚动性能
+   - 静态资源使用缓存策略，减少重复加载
+   - 组件内部数据使用计算属性优化，减少不必要的计算
+   - 合理设置加载状态和错误处理，提升用户体验
+
+与其他模块的交互
+1. 与宠物管理模块交互
+   - 通过Animal控制器的page接口获取宠物列表数据
+   - 支持按名称和类型搜索，与后端查询条件对应
+   - 宠物数据格式与宠物管理模块保持一致
+   - 宠物状态由宠物管理模块维护，前台页面负责展示
+
+2. 与领养模块交互
+   - 通过/adopt接口提交领养申请
+   - 领养申请需包含userID和animalID两个核心参数
+   - 领养成功后会触发宠物状态变更
+   - 领养申请的处理逻辑由领养模块完成，前台仅负责提交申请和展示结果
+
+3. 与用户模块交互
+   - 获取当前登录用户信息(userInfo)，用于领养申请
+   - 根据用户角色(userInfo.role)控制领养按钮的可见性和可用性
+   - 未登录用户或非USER角色用户无法领养宠物
+   - 用户信息通过inject方式注入组件，保持数据同步最新
+
+4. 与宠物详情页面交互
+   - 点击宠物卡片跳转到宠物详情页面(petDetail)
+   - 通过路由传递宠物完整信息作为参数
+   - 详情页可展示宠物的全部信息，并提供领养功能
+   - 从详情页返回时保持原有的搜索条件和分页位置
+
+5. 与路由模块交互
+   - 页面通过路由系统加载和卸载
+   - 路由参数包含可能的预设搜索条件
+   - 支持通过URL直接访问特定搜索结果
+   - 页面跳转时保存当前状态，便于返回后恢复 

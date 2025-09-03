@@ -1,0 +1,8 @@
+# Spark API Configuration
+spark:
+  app-id: 749877b6
+  api-key: 3e91986bacfb30286c7cf418d9f4a34c
+  api-secret: MWIzNzZkNDliODZkOGZkNzdjMTFjMjI0
+  api-url: https://spark-api-open.xf-yun.com/v1/chat/completions
+  model: lite
+  api-password: TCwzZsiKXRRRmjptPXTI:XsAAxnCIETcHTSDaiijv

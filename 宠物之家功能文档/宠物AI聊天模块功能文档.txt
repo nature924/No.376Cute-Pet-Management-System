@@ -1,0 +1,831 @@
+# 宠物AI聊天模块功能文档
+
+## 一、数据库字段设计
+
+### 1. 表结构设计
+
+#### 1.1 宠物AI聊天记录表（pet_ai_chats）
+
+| 字段名 | 数据类型 | 长度 | 允许为空 | 默认值 | 说明 |
+| ------ | -------- | ---- | -------- | ------ | ---- |
+| id | INT | - | 否 | 自增 | 主键 |
+| user_id | INT | - | 否 | - | 用户ID |
+| pet_id | INT | - | 否 | - | 宠物ID |
+| message | TEXT | - | 否 | - | 用户发送的消息内容 |
+| response | TEXT | - | 否 | - | AI回复的消息内容 |
+| created_at | DATETIME | - | 否 | CURRENT_TIMESTAMP | 记录创建时间 |
+
+#### 1.2 索引设计
+
+| 表名 | 索引名 | 字段 | 索引类型 | 说明 |
+| ---- | ------ | ---- | -------- | ---- |
+| pet_ai_chats | PRIMARY | id | 主键索引 | 主键 |
+| pet_ai_chats | idx_user_id | user_id | 普通索引 | 加速按用户ID查询 |
+| pet_ai_chats | idx_pet_id | pet_id | 普通索引 | 加速按宠物ID查询 |
+| pet_ai_chats | idx_user_pet | user_id, pet_id | 组合索引 | 加速按用户和宠物组合查询 |
+| pet_ai_chats | idx_created_at | created_at | 普通索引 | 加速按时间查询 |
+
+#### 1.3 数据安全和合规
+
+1. **数据保护**
+   - 用户和宠物信息遵循最小化原则，仅存储必要的关联ID
+   - 聊天内容可能包含敏感信息，应实施访问控制
+   - 对于敏感内容应进行关键词过滤和审核
+
+2. **数据留存策略**
+   - 建议设置聊天记录的保留期限，如保留最近3个月的数据
+   - 超过保留期限的数据可归档或匿名化处理
+   - 提供用户选择删除个人聊天记录的功能
+
+3. **合规性考虑**
+   - 遵循数据保护法规，确保用户知情同意
+   - 明确告知用户AI聊天的数据使用方式
+   - 对儿童用户实施额外保护措施
+   - 确保AI响应符合内容安全标准
+
+### 2. 性能优化考虑
+
+1. **查询性能**
+   - 针对高频查询场景（如按用户ID和宠物ID查询）创建索引
+   - 聊天记录表数据量大时考虑分区或分表策略
+   - 考虑使用缓存减轻数据库负担，如Redis缓存最近聊天记录
+
+2. **存储优化**
+   - TEXT字段可能占用较大空间，监控数据增长情况
+   - 考虑为长期不活跃的聊天记录设置归档策略
+   - 定期维护和优化索引，确保查询性能
+
+3. **并发处理**
+   - 设计支持高并发的表结构和索引
+   - 合理设置数据库连接池，应对高峰期访问
+   - 实施适当的锁策略，避免并发写入冲突
+
+## 二、实体类定义
+
+### 1. PetAiChat实体类
+
+```java
+package com.example.petback.entity;
+
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Data
+@TableName("pet_ai_chats")
+public class PetAiChat {
+    
+    private Integer id;
+    
+    private Integer userId;
+    
+    private Integer petId;
+    
+    private String message;
+    
+    private String response;
+    
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime createdAt;
+}
+```
+
+#### 1.1 属性说明
+
+| 属性名 | 数据类型 | 描述 |
+| ------ | -------- | ---- |
+| id | Integer | 聊天记录的唯一标识，自动递增 |
+| userId | Integer | 发起聊天的用户ID |
+| petId | Integer | 被聊天的宠物ID |
+| message | String | 用户发送的消息内容 |
+| response | String | AI系统生成的回复内容 |
+| createdAt | LocalDateTime | 聊天记录创建的时间戳 |
+
+#### 1.2 注解说明
+
+- **@Data**：Lombok注解，自动生成getter、setter、equals、hashCode和toString方法
+- **@TableName**：MyBatis Plus注解，指定对应的数据库表名
+- **@JsonFormat**：用于格式化日期时间字段，指定JSON序列化的格式
+
+### 2. PetAiChatMapper接口
+
+```java
+package com.example.petback.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.example.petback.entity.PetAiChat;
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface PetAiChatMapper extends BaseMapper<PetAiChat> {
+}
+```
+
+#### 2.1 接口说明
+
+- 继承自MyBatis Plus的BaseMapper接口，获得通用的CRUD方法
+- 标记为@Mapper，使其能被Spring自动扫描并创建实现类
+- 无需编写基础SQL语句，MyBatis Plus自动生成
+- 可以在此接口中添加自定义的查询方法
+
+#### 2.2 提供的默认方法
+
+| 方法 | 描述 |
+| ---- | ---- |
+| insert | 插入一条聊天记录 |
+| deleteById | 根据ID删除聊天记录 |
+| updateById | 根据ID更新聊天记录 |
+| selectById | 根据ID查询聊天记录 |
+| selectList | 查询满足条件的聊天记录列表 |
+| selectPage | 分页查询满足条件的聊天记录 |
+| selectCount | 查询满足条件的聊天记录数量 |
+
+#### 2.3 使用优势
+
+- 减少样板代码，提高开发效率
+- 统一的API接口，易于学习和使用
+- 支持灵活的条件查询，如分页查询、条件过滤等
+- 自动映射实体类与数据库表，减少配置工作
+- 与Spring Boot无缝集成，简化开发流程 
+
+## 三、宠物AI聊天功能
+
+### 1. 功能概述
+
+宠物AI聊天模块是一个基于人工智能的交互功能，允许用户与系统中注册的宠物进行拟人化的对话。该模块通过调用第三方AI服务（讯飞星火大模型API）生成符合宠物个性特征的回复，为用户带来与宠物"交流"的沉浸式体验。
+
+系统根据宠物的基本档案信息（如品种、年龄、性别和性格特征）生成个性化的语言风格，使每只宠物都有其独特的"性格"表现。用户可以向宠物提问、分享日常、表达情感，而系统则会以宠物的视角和特点生成回应，模拟真实的宠物与主人互动。
+
+本模块实现了基于用户和宠物关联的对话管理，记录完整的对话历史，支持选择不同宠物进行交流。同时，为防止滥用，系统实施了消息频率限制，确保AI服务的稳定性和可持续使用。
+
+界面设计采用直观的聊天对话框形式，类似于常见的即时通讯应用，使用户能够轻松上手。整个聊天流程自然流畅，为宠物爱好者提供了一种新颖的情感互动方式，增强了平台的用户粘性和情感价值。
+
+### 2. 实现流程
+
+#### 2.1 用户发起聊天流程
+
+- **操作流程**：
+  1. 用户进入系统，打开AI聊天对话框
+  2. 系统加载用户关联的宠物列表
+  3. 用户选择要交流的宠物
+  4. 系统显示聊天界面，包含对话区域和输入框
+  5. 用户在输入框中输入消息内容
+  6. 用户点击发送按钮或按回车键提交消息
+  7. 系统显示用户消息，并展示AI正在响应的加载动画
+  8. 系统接收AI回复，显示宠物的回应
+  9. 用户可以继续发送新消息，重复交互过程
+
+- **系统处理流程**：
+  1. 接收用户选择的宠物ID和输入的消息内容
+  2. 验证消息频率是否超过限制（10条/分钟）
+  3. 调用后端API发送聊天请求
+  4. 后端服务接收请求，校验参数合法性
+  5. 查询指定宠物的信息，构造AI提示内容
+  6. 调用第三方AI服务API（讯飞星火）获取回复
+  7. 解析API响应，提取AI生成的回复内容
+  8. 保存聊天记录到数据库
+  9. 将结果返回给前端
+  10. 前端更新聊天界面，显示宠物回复
+
+#### 2.2 AI提示构建流程
+
+- **系统处理流程**：
+  1. 根据宠物ID从数据库加载宠物信息
+  2. 提取宠物的关键特征（名称、品种、年龄、性别、性格特征）
+  3. 根据预设的模板构建AI提示文本
+  4. 将用户消息添加到提示文本中
+  5. 格式化最终的提示内容，确保符合AI API要求
+  6. 返回构建好的提示文本，用于API调用
+
+- **提示模板示例**：
+  ```
+  你现在是一只名叫{petName}的{age}岁{sex}{breed}。性格特征是：{behaviorTraits}。
+  请以宠物的身份回复以下消息：{userMessage}
+  ```
+
+#### 2.3 AI服务调用流程
+
+- **系统处理流程**：
+  1. 构建API请求头，包含认证信息
+  2. 构建请求体，包含模型参数和提示内容
+  3. 设置模型参数（温度、top_k、最大token数等）
+  4. 发送HTTP请求到讯飞星火API
+  5. 接收API响应，检查状态码
+  6. 解析响应JSON，提取生成的文本内容
+  7. 处理可能的API错误，实现异常处理和重试机制
+  8. 返回解析后的AI回复内容
+
+#### 2.4 聊天记录保存流程
+
+- **系统处理流程**：
+  1. 构建PetAiChat实体对象
+  2. 设置用户ID、宠物ID、消息内容和AI回复内容
+  3. 设置创建时间为当前时间
+  4. 调用MyBatis Plus的insert方法保存记录
+  5. 检查保存结果，确保数据持久化成功
+
+#### 2.5 消息频率限制流程
+
+- **前端处理流程**：
+  1. 记录用户最后一次发送消息的时间
+  2. 设置记录计数器，追踪一分钟内发送的消息数
+  3. 每次发送消息前检查计数器和时间差
+  4. 如果超过限制（10条/分钟），显示警告消息并阻止发送
+  5. 如果上次记录时间超过一分钟，重置计数器
+  6. 发送成功后增加计数器，更新最后发送时间
+
+#### 2.6 错误处理流程
+
+- **系统处理流程**：
+  1. 捕获可能的错误情况（宠物不存在、API服务不可用等）
+  2. 对不同错误类型进行分类处理
+  3. 记录错误日志，包含错误详情和上下文信息
+  4. 生成用户友好的错误消息
+  5. 将错误信息返回给前端
+  6. 前端显示适当的错误提示，引导用户采取正确操作 
+
+## 四、关键代码示例
+
+### 1. 后端代码示例
+
+#### 1.1 PetAiChatController.java
+
+##### 1.1.1 处理聊天请求
+
+```java
+@PostMapping("/chat")
+public Result<PetAiChat> chat(@RequestParam Integer userId,
+                              @RequestParam Integer petId,
+                              @RequestParam String message) {
+    return Result.success(petAiChatService.chat(userId, petId, message));
+}
+```
+
+**代码说明**：
+- 使用@PostMapping注解定义处理聊天请求的API端点
+- 接收三个必要参数：userId（用户ID）、petId（宠物ID）和message（用户消息）
+- 调用petAiChatService.chat方法处理聊天逻辑
+- 使用Result封装返回结果，确保统一的API响应格式
+- 返回PetAiChat对象，包含完整的聊天记录信息
+
+#### 1.2 PetAiChatService.java
+
+##### 1.2.1 聊天服务实现
+
+```java
+@Service
+public class PetAiChatService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(PetAiChatService.class);
+    private static final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Resource
+    private PetAiChatMapper petAiChatMapper;
+
+    @Resource
+    private RestTemplate restTemplate;
+
+    @Resource
+    private AnimalMapper animalMapper;
+
+    @Value("${spark.app-id}")
+    private String appId;
+
+    @Value("${spark.api-key}")
+    private String apiKey;
+
+    @Value("${spark.api-secret}")
+    private String apiSecret;
+
+    @Value("${spark.api-url}")
+    private String apiUrl;
+
+    @Value("${spark.model}")
+    private String model;
+
+    @Value("${spark.api-password}")
+    private String apiPassword;
+
+    public PetAiChat chat(Integer userId, Integer petId, String message) {
+        try {
+            // 查询宠物信息
+            Animal pet = animalMapper.selectById(petId);
+            if (pet == null) {
+                throw new RuntimeException("宠物不存在");
+            }
+
+            // 构建AI提示
+            String prompt = buildPrompt(pet, message);
+            LOGGER.info("正在调用讯飞星火API，用户问题: {}", prompt);
+
+            // 构建请求头
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("Authorization", "Bearer " + apiPassword);
+
+            // 构建请求体
+            ObjectNode requestBody = objectMapper.createObjectNode();
+            requestBody.put("model", model);
+            requestBody.put("user", "user_" + System.currentTimeMillis());
+
+            // 添加消息
+            ArrayNode messages = requestBody.putArray("messages");
+            ObjectNode messageNode = messages.addObject();
+            messageNode.put("role", "user");
+            messageNode.put("content", prompt);
+
+            // 设置参数
+            requestBody.put("temperature", 0.7);
+            requestBody.put("top_k", 4);
+            requestBody.put("stream", false);
+            requestBody.put("max_tokens", 1024);
+
+            LOGGER.info("请求体: {}", requestBody.toString());
+            HttpEntity<String> requestEntity = new HttpEntity<>(requestBody.toString(), headers);
+
+            // 发送请求
+            ResponseEntity<String> responseEntity = restTemplate.postForEntity(
+                    apiUrl,
+                    requestEntity,
+                    String.class
+            );
+
+            // 解析响应
+            JsonNode responseBody = objectMapper.readTree(responseEntity.getBody());
+            LOGGER.info("完整响应: {}", responseBody.toString());
+            String aiResponse = responseBody.path("choices").path(0).path("message").path("content").asText();
+            LOGGER.info("讯飞星火API响应: {}", aiResponse);
+
+            // 创建聊天记录对象
+            PetAiChat chatRecord = new PetAiChat();
+            chatRecord.setUserId(userId);
+            chatRecord.setPetId(petId);
+            chatRecord.setMessage(message);
+            chatRecord.setResponse(aiResponse);
+            chatRecord.setCreatedAt(LocalDateTime.now());
+
+            // 保存聊天记录到数据库
+            petAiChatMapper.insert(chatRecord);
+
+            return chatRecord;
+        } catch (Exception e) {
+            LOGGER.error("调用讯飞星火API失败：{}", e.getMessage(), e);
+            throw new RuntimeException("调用讯飞星火API失败：" + e.getMessage(), e);
+        }
+    }
+```
+
+**代码说明**：
+- 使用@Service注解标识该类为Spring服务类
+- 注入所需的依赖，包括PetAiChatMapper、RestTemplate和AnimalMapper
+- 从配置文件读取AI服务相关参数（API URL、模型名称、密钥等）
+- 实现chat方法，处理完整的聊天业务逻辑
+- 首先查询宠物信息，确保宠物存在
+- 调用buildPrompt方法构建AI提示内容
+- 构建HTTP请求头和请求体，包含必要的认证信息和参数
+- 使用RestTemplate发送HTTP请求到AI服务API
+- 解析API响应，提取AI生成的回复内容
+- 创建PetAiChat对象并设置相关属性
+- 将聊天记录保存到数据库
+- 捕获可能的异常，记录错误日志并抛出运行时异常
+
+##### 1.2.2 构建AI提示
+
+```java
+private String buildPrompt(Animal pet, String userMessage) {
+    return String.format(
+            "你现在是一只名叫%s的%s岁%s%s。性格特征是：%s。" +
+                    "请以宠物的身份回复以下消息：%s",
+            pet.getName(),
+            pet.getAge(),
+            pet.getSex(),
+            pet.getBreed(),
+            pet.getBehaviorTraits(),
+            userMessage
+    );
+}
+```
+
+**代码说明**：
+- 定义一个私有方法buildPrompt，用于构建AI提示文本
+- 接收两个参数：pet（宠物对象）和userMessage（用户消息）
+- 使用String.format方法按照预设模板格式化提示内容
+- 模板包含宠物的名称、年龄、性别、品种和性格特征
+- 最后添加用户的消息内容
+- 返回格式化后的提示文本，用于AI服务调用
+
+### 2. 前端代码示例
+
+#### 2.1 AiChatDialog.vue
+
+##### 2.1.1 聊天对话框组件
+
+```vue
+<template>
+    <el-dialog 
+        title="宠物AI对话" 
+        :visible.sync="visible" 
+        width="50%" 
+        class="ai-chat-dialog"
+        :close-on-click-modal="false"
+    >
+        <div class="chat-container">
+            <div class="pet-selector">
+                <el-select v-model="selectedPet" placeholder="请选择要对话的宠物" @change="handlePetChange">
+                    <el-option
+                        v-for="pet in petList"
+                        :key="pet.id"
+                        :label="pet.name"
+                        :value="pet.id"
+                    >
+                        <span style="float: left">
+                            <el-avatar :size="30" :src="HOST + '/' + pet.img"></el-avatar>
+                            {{ pet.name }}
+                        </span>
+                    </el-option>
+                </el-select>
+            </div>
+
+            <div class="chat-messages" ref="messageContainer">
+                <div v-for="(msg, index) in chatMessages" :key="index" 
+                    :class="['message', msg.isUser ? 'user-message' : 'pet-message']">
+                    <el-avatar :size="40" :src="msg.isUser ? userAvatar : (selectedPetInfo ? HOST + '/' + selectedPetInfo.img : '')"></el-avatar>
+                    <div class="message-content">
+                        <p>{{ msg.content }}</p>
+                        <span class="message-time">{{ formatTime(msg.time) }}</span>
+                    </div>
+                </div>
+                <div v-if="isLoading" class="message pet-message">
+                    <el-avatar :size="40" :src="selectedPetInfo ? HOST + '/' + selectedPetInfo.img : ''"></el-avatar>
+                    <div class="message-content loading">
+                        <span class="dot"></span>
+                        <span class="dot"></span>
+                        <span class="dot"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-input">
+                <el-input
+                    v-model="messageInput"
+                    type="textarea"
+                    :rows="3"
+                    placeholder="输入消息..."
+                    :maxlength="200"
+                    show-word-limit
+                    @keyup.enter.native="sendMessage"
+                ></el-input>
+                <el-button type="primary" @click="sendMessage" :disabled="!messageInput.trim() || !selectedPet">
+                    发送消息
+                </el-button>
+            </div>
+        </div>
+    </el-dialog>
+</template>
+```
+
+**代码说明**：
+- 使用el-dialog组件创建对话框，设置标题、宽度和可见性控制
+- 分为三个主要部分：宠物选择器、聊天消息显示区和消息输入区
+- 宠物选择器使用el-select组件，显示宠物头像和名称
+- 聊天消息区域使用v-for循环渲染消息列表，根据isUser属性区分用户消息和宠物回复
+- 消息加载状态显示动画效果，提升用户体验
+- 消息输入区域包含多行文本输入框和发送按钮
+- 支持按Enter键发送消息，提升操作便捷性
+- 禁用条件设置，当没有选择宠物或输入为空时禁用发送按钮
+
+##### 2.1.2 聊天组件数据与方法
+
+```javascript
+export default {
+    inject: ['userInfo'],
+    data() {
+        return {
+            visible: false,
+            selectedPet: null,
+            selectedPetInfo: null,
+            petList: [],
+            messageInput: '',
+            chatMessages: [],
+            userAvatar: require('@/assets/user.png'),
+            messageCount: 0,
+            lastMessageTime: null,
+            isLoading: false,
+        }
+    },
+    methods: {
+        handleCreate() {
+            this.visible = true
+            this.loadPets()
+        },
+        async loadPets() {
+            try {
+                const res = await Request.get('/animal/selectAll')
+                if (res.code === '0') {
+                    this.petList = res.data
+                }
+            } catch (error) {
+                this.$message.error('获取宠物列表失败')
+            }
+        },
+        async handlePetChange(petId) {
+            this.selectedPetInfo = this.petList.find(pet => pet.id === petId)
+            this.chatMessages = []
+        },
+        async sendMessage() {
+            if (!this.messageInput.trim()) return
+            
+            // 检查消息频率限制
+            const now = new Date()
+            if (this.lastMessageTime && 
+                (now - this.lastMessageTime) < 60000 && 
+                this.messageCount >= 10) {
+                this.$message.warning('发送消息过于频繁，请稍后再试')
+                return
+            }
+
+            // 添加用户消息
+            this.chatMessages.push({
+                content: this.messageInput,
+                time: new Date(),
+                isUser: true
+            })
+
+            const message = this.messageInput
+            this.messageInput = ''
+            this.isLoading = true
+
+            try {
+                // 修改为使用 URL 参数形式发送请求
+                const response = await Request.post(`/api/pet/ai/chat?userId=${this.userInfo.id}&petId=${this.selectedPet}&message=${encodeURIComponent(message)}`)
+
+                if (response.code === '0') {
+                    console.log(response)
+                    // 添加宠物回复
+                    this.chatMessages.push({
+                        content: response.data.response,
+                        time: new Date(response.data.createdAt),
+                        isUser: false
+                    })
+
+                    // 更新消息计数
+                    if (!this.lastMessageTime || 
+                        (now - this.lastMessageTime) >= 60000) {
+                        this.messageCount = 1
+                    } else {
+                        this.messageCount++
+                    }
+                    this.lastMessageTime = now
+
+                    this.$nextTick(() => {
+                        this.scrollToBottom()
+                    })
+                }
+            } catch (error) {
+                let errorMsg = '发送消息失败'
+                if (error.response) {
+                    switch (error.response.status) {
+                        case 404:
+                            errorMsg = '该宠物不存在'
+                            break
+                        case 500:
+                            errorMsg = 'AI服务暂时不可用'
+                            break
+                    }
+                }
+                this.$message.error(errorMsg)
+            } finally {
+                this.isLoading = false
+            }
+        },
+        scrollToBottom() {
+            const container = this.$refs.messageContainer
+            container.scrollTop = container.scrollHeight
+        },
+        formatTime(date) {
+            return new Date(date).toLocaleTimeString('zh-CN', {
+                hour: '2-digit',
+                minute: '2-digit'
+            })
+        }
+    }
+}
+```
+
+**代码说明**：
+- 使用inject注入userInfo，获取当前登录用户信息
+- 在data中定义组件所需的状态变量，包括宠物列表、选中的宠物、消息记录等
+- 实现handleCreate方法，在对话框打开时加载宠物列表
+- 实现loadPets方法，使用AJAX请求获取用户的宠物列表
+- 实现handlePetChange方法，响应宠物选择变化，清空历史消息
+- 实现sendMessage方法，处理消息发送逻辑
+  - 检查消息频率限制，防止过快发送
+  - 将用户消息添加到聊天记录
+  - 发送请求到后端API，传递用户ID、宠物ID和消息内容
+  - 接收并处理API响应，添加宠物回复到聊天记录
+  - 更新消息计数和时间记录，实现频率控制
+  - 滚动到消息底部，确保最新消息可见
+- 实现scrollToBottom方法，滚动聊天容器到底部
+- 实现formatTime方法，格式化消息时间显示
+
+##### 2.1.3 样式实现
+
+```less
+<style lang="less" scoped>
+.ai-chat-dialog {
+    /deep/ .el-dialog {
+        border-radius: 16px;
+        overflow: hidden;
+        
+        .el-dialog__header {
+            background: #f8f9fb;
+            padding: 15px 20px;
+            margin: 0;
+            border-bottom: 1px solid #ebeef5;
+            
+            .el-dialog__title {
+                font-size: 18px;
+                font-weight: 600;
+                color: #303133;
+            }
+        }
+    }
+
+    .chat-container {
+        display: flex;
+        flex-direction: column;
+        height: 600px;
+        
+        .pet-selector {
+            margin: 20px;
+            
+            .el-select {
+                width: 100%;
+                
+                /deep/ .el-input__inner {
+                    border-radius: 8px;
+                }
+            }
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fb;
+            border-radius: 12px;
+            margin: 0 20px 20px;
+            box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.05);
+
+            &::-webkit-scrollbar {
+                width: 6px;
+            }
+
+            &::-webkit-scrollbar-thumb {
+                background: #dcdfe6;
+                border-radius: 3px;
+            }
+
+            .message {
+                display: flex;
+                align-items: flex-start;
+                margin-bottom: 25px;
+
+                .el-avatar {
+                    margin-right: 12px;
+                    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+                }
+
+                .message-content {
+                    max-width: 70%;
+                    padding: 12px 16px;
+                    border-radius: 12px;
+                    position: relative;
+                    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+
+                    p {
+                        margin: 0;
+                        word-break: break-word;
+                        line-height: 1.5;
+                    }
+
+                    .message-time {
+                        font-size: 12px;
+                        color: #909399;
+                        position: absolute;
+                        bottom: -20px;
+                    }
+                }
+
+                &.user-message {
+                    flex-direction: row-reverse;
+
+                    .el-avatar {
+                        margin-right: 0;
+                        margin-left: 12px;
+                    }
+
+                    .message-content {
+                        background: #67c23a;
+                        color: white;
+                        
+                        .message-time {
+                            right: 0;
+                            color: #909399;
+                        }
+                    }
+                }
+
+                &.pet-message .message-content {
+                    background: white;
+                    border: 1px solid #ebeef5;
+                    
+                    .message-time {
+                        left: 0;
+                    }
+                }
+            }
+
+            .message-content.loading {
+                min-width: 60px;
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                gap: 6px;
+                padding: 16px;
+
+                .dot {
+                    width: 8px;
+                    height: 8px;
+                    background: #909399;
+                    border-radius: 50%;
+                    animation: bounce 1.4s infinite ease-in-out;
+                    opacity: 0.6;
+
+                    &:nth-child(1) { animation-delay: 0s; }
+                    &:nth-child(2) { animation-delay: 0.32s; }
+                    &:nth-child(3) { animation-delay: 0.64s; }
+                }
+            }
+        }
+
+        .chat-input {
+            margin: 0 20px 20px;
+
+            .el-textarea {
+                margin-bottom: 12px;
+                
+                /deep/ .el-textarea__inner {
+                    border-radius: 8px;
+                    resize: none;
+                    transition: all 0.3s;
+                    
+                    &:focus {
+                        box-shadow: 0 0 0 2px rgba(103, 194, 58, 0.2);
+                    }
+                }
+            }
+
+            .el-button {
+                width: 100%;
+                border-radius: 8px;
+                font-size: 16px;
+                height: 40px;
+                transition: all 0.3s;
+                
+                &:not(:disabled):hover {
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 12px rgba(103, 194, 58, 0.2);
+                }
+            }
+        }
+    }
+}
+
+@keyframes bounce {
+    0%, 80%, 100% { 
+        transform: scale(0); 
+        opacity: 0.5;
+    }
+    40% { 
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+</style>
+```
+
+**代码说明**：
+- 使用Less预处理器，结合scoped属性限制样式作用域
+- 自定义对话框样式，添加圆角和阴影效果，提升视觉体验
+- 设计聊天容器为flex布局，方便垂直排列和空间分配
+- 美化宠物选择器样式，使其与整体设计风格一致
+- 设计聊天消息区域，添加滚动条样式和内阴影效果
+- 差异化用户消息和宠物回复的样式
+  - 用户消息靠右显示，使用绿色背景
+  - 宠物回复靠左显示，使用白色背景
+- 实现消息加载动画，使用CSS动画创建跳动的点
+- 美化输入区域，添加过渡效果和交互反馈
+- 设计发送按钮样式，添加悬停效果和阴影变化
+</rewritten_file>

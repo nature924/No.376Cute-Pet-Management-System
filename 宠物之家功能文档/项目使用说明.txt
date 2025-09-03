@@ -1,0 +1,60 @@
+
+项目说明：
+	技术栈：springboot+vue2+mybatisplus+element-ui+mysql....
+	邮箱修改：application.properties中的38-44行邮箱需要替换成自己的，password不是qq密码，需要到qq邮箱中申请
+	默认账号密码参考数据库中的user表，超级管理员用户只有一个，默认账密：Sadmim,Sadmin
+	管理员注册邀请码为123456，可以在vue项目中修改
+	沙箱支付配置参考教学：B站：BV12T411Q7wB
+
+环境说明：
+	1：jdk版本： graalvm-jdk-17
+	2：mysql版本（8.0）mysql  Ver 8.0.31 for Win64 on x86_64 (MySQL Community Server - GPL)
+	3：node版本：16
+
+1、环境配置（仅供参考）
+（参考:https://www.cnblogs.com/jsliao/p/17075831.html。安装插件，参考：https://blog.csdn.net/jiangzhihao0515/article/details/133816284）
+（1）node安装配置（可使用nvm进行版本管理，参考nvm配置node，二者选其一）：
+		官网：https://nodejs.org/zh-cn/ 
+		安装后运行：
+			npm config set prefix "X:\nodejs\node_global"
+			npm config set cache "X:\nodejs\node_cache"（替换为实际的目录）
+		环境变量配置：
+			系统变量:
+				新增：NODE_PATH  输入 X:\nodejs\node_global
+				path路径下输入：【X:\nodejs\】和【X:\nodejs\node_modules】、X:\nodejs\node_global
+			用户变量：
+				path新增：【X:\nodejs\node_global】和【X:\nodejs\node_global\node_modules】
+			模块测试：npm install express -g  报错：权限的原因，右击Nodejs文件夹->属性->安全，点击编辑，将所有权限都✔即可。
+			更换镜像源：
+			npm config set registry https://registry.npmmirror.com
+（2）安装脚手架：npm install -g @vue/cli
+（3）安装vue-router，输入npm install vue-router -g
+（4）输入vue -V查看版本
+2、项目运行：
+①创建名为farm_system.sql的数据库
+②执行sql语句
+③用idea打开服务端的springboot项目，修改：
+	application.yml中的spring.datasource.url,spring.datasource.username,spring.datasource.password,替换为你实际的数据库信息（server.port保持不动）
+④idea的打开设置-构建、执行、部署-构建工具-Maven中的maven路径、用户设置文件、本地仓库记得替换为自己的
+⑤修改jdk版本
+⑥vue项目运行
+	配置环境。
+	在vscode中打开vue项目所在文件夹
+	必备插件：vetur
+	保持node版本在16.0以上，查询方法，在命令行输入node -V
+	执行npm install安装依赖
+	执行npm run serve.如果没有用就在package.json中的scripts上方点击三角形图标运行
+
+
+
+
+
+
+
+
+
+npm config set prefix "C:\Users\HW\AppData\Roaming\nvm\nodejs\node_globel"
+# 全局缓存路径
+npm config set cache "C:\Users\HW\AppData\Roaming\nvm\nodejs\node_cache"
+# 配置完后请确认配置成功
+npm config ls

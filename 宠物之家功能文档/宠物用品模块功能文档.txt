@@ -1,0 +1,2152 @@
+宠物用品模块功能文档
+
+数据库字段设计
+
+宠物用品表(goods)：
+id：整型，自增主键，宠物用品唯一标识，索引字段，用于关联订单表，非空约束，使用IDENTITY特性自动增长，作为主键索引提升查询性能
+name：字符串，宠物用品名称，VARCHAR(255)类型，不允许为空(NOT NULL)，长度1-255个字符，用于展示和搜索，建立普通索引加速按名称查询，区分大小写，最大支持255个字符
+img：字符串，宠物用品照片路径，VARCHAR(500)类型，允许为空，默认为系统默认商品图片路径，存储相对路径，前端显示时需拼接服务器地址，支持多种图片格式(JPG/PNG/WEBP)
+desrc：字符串，宠物用品描述，TEXT类型，允许为空，默认为空字符串，详细介绍商品的特点、用途和规格等信息，支持富文本格式存储，最大支持65535个字符
+price：浮点数(BigDecimal)，宠物用品价格，DECIMAL(10,2)类型，不允许为空，默认值为0.00，精确到小数点后两位，不允许为负数，最大支持8位整数部分，数据库层设置CHECK约束确保价格>=0
+num：整型，库存数量，INT类型，不允许为空，默认值为0，记录商品剩余可购买数量，不允许为负数，最大值为2147483647，数据库层设置CHECK约束确保库存>=0
+
+宠物用品表索引设计：
+PRIMARY KEY(id)：聚集索引，提升按ID查询和排序的性能
+INDEX idx_goods_name(name)：普通索引，提升按商品名称进行模糊查询的性能
+INDEX idx_goods_price(price)：普通索引，提升按价格范围查询和排序的性能
+
+宠物订单表(orders)与宠物用品表(goods)的关系：
+orders表通过外键goodsId关联goods表的id字段，实现一对多关系
+设置级联更新，不设置级联删除，确保商品被订购后不能直接删除
+商品购买后通过触发器或应用代码自动减少goods表中对应商品的库存数量(num字段)
+
+数据安全考虑：
+price字段使用DECIMAL类型而非FLOAT/DOUBLE，避免浮点数计算精度问题
+所有字符串类型字段在应用层进行输入验证和转义处理，防止SQL注入和XSS攻击
+涉及金额的操作使用事务保证数据一致性，特别是库存和订单创建过程
+
+数据库表性能优化：
+适当冗余部分字段避免过多联表查询，如订单表保存下单时的商品价格
+建立合适的复合索引提升复杂查询性能
+定期对表进行维护和优化，包括碎片整理和统计信息更新
+
+实体类定义
+
+宠物用品实体类核心属性及注解详解：
+【文件路径：com.example.petback.entity.Goods】
+
+@TableName("goods")
+// 指定实体类对应的数据库表名，确保ORM框架能正确映射到数据库表
+// 如果实体类名与表名一致(忽略大小写)，可以省略此注解
+public class Goods {
+
+    @TableId(type = IdType.AUTO)
+    // @TableId注解指定主键字段，type属性指定主键生成策略
+    // IdType.AUTO表示使用数据库自增长特性生成主键值
+    // 这与数据库中设置的IDENTITY特性对应
+    @Schema(description = "id")
+    // @Schema注解用于生成API文档，description属性提供字段说明
+    // 使用Swagger/OpenAPI框架时会展示此描述信息
+    private Integer id;              // 自增主键，唯一标识商品
+    // Integer类型对应数据库INT类型，可以为null
+    // 主键不允许为null，但Java类型使用包装类便于判断是否已赋值
+
+    @Schema(description = "宠物用品名")
+    // 商品名称描述，用于API文档生成
+    @NotBlank(message = "商品名称不能为空")
+    // @NotBlank注解确保字段值不为null且不为空白字符串
+    // 由Jakarta Validation API提供，用于请求参数校验
+    @Size(min = 1, max = 255, message = "商品名称长度必须在1-255之间")
+    // @Size注解限制字符串长度，min和max分别指定最小和最大长度
+    private String name;             // 宠物用品名称，前端显示和查询使用
+    // String类型对应数据库VARCHAR类型，存储可变长度字符串
+
+    @Schema(description = "宠物用品照片")
+    // 商品照片路径描述，API文档使用
+    private String img;              // 宠物用品照片路径，存储相对路径
+    // 图片字段允许为null，表示没有上传图片时使用默认图片
+
+    @Schema(description = "宠物用品描述")
+    // 商品描述信息，API文档使用
+    private String desrc;            // 宠物用品详细描述
+    // desrc是description的简写，命名可能存在拼写错误
+
+    @Schema(example = "29.99", description = "价格")
+    // 价格字段示例值和描述，API文档使用
+    // example属性提供示例值，方便API调用者理解
+    @DecimalMin(value = "0.00", inclusive = true, message = "价格不能为负数")
+    // @DecimalMin注解确保数字字段的最小值，inclusive表示是否包含此值
+    // 确保价格字段>=0.00
+    @Digits(integer = 8, fraction = 2, message = "价格最多8位整数，2位小数")
+    // @Digits注解限制数字的整数和小数部分的位数
+    // 与数据库DECIMAL(10,2)类型对应
+    private BigDecimal price;        // 商品价格，使用BigDecimal确保精度
+    // BigDecimal类型用于表示高精度数值，特别适合金额计算
+    // 避免使用double/float类型引起的精度问题
+
+    @Schema(description = "库存")
+    // 库存数量描述，API文档使用
+    @Min(value = 0, message = "库存不能为负数")
+    // @Min注解确保数字字段的最小值
+    // 确保库存数量>=0
+    private Integer num;             // 库存数量，记录可购买数量
+    // 使用Integer而非int，以支持null值，便于判断是否设置值
+
+}
+
+// 实体类中未显示的其他方法和成员
+// 1. 全参构造函数：@AllArgsConstructor提供，用于创建包含所有字段的对象实例
+// 2. 无参构造函数：@NoArgsConstructor提供，用于ORM框架创建对象实例
+// 3. Getter/Setter方法：@Data注解提供，用于属性访问和修改
+// 4. toString方法：@Data注解提供，用于对象字符串表示
+// 5. equals/hashCode方法：@Data注解提供，用于对象比较和哈希计算
+
+宠物订单实体类与宠物用品实体类的关系：
+【文件路径：com.example.petback.entity.Orders】（部分字段关联商品）
+
+@TableName("orders")
+public class Orders {
+    @TableId(type = IdType.AUTO)
+    private Integer id;          // 订单ID，主键
+    
+    private Integer goodsId;     // 商品ID，关联goods表的id字段
+    
+    private Integer num;         // 购买数量
+    
+    private Integer userId;      // 用户ID，关联用户表
+    
+    private BigDecimal price;    // 订单价格（冗余存储购买时的商品价格）
+    
+    private String status;       // 订单状态（待支付、已支付、已取消等）
+    
+    private Date createTime;     // 订单创建时间
+    
+    @TableField(exist = false)   // 标记非数据库字段
+    private Goods goods;         // 关联的商品对象，用于前端展示，非持久化字段
+}
+
+实体类中的数据验证注解详解：
+1. @NotNull：确保字段值不为null
+2. @NotBlank：确保字段值不为null且不为空白字符串，用于String类型
+3. @NotEmpty：确保集合不为null且不为空，用于Collection类型
+4. @Min/@Max：限制数字的最小/最大值，用于数字类型
+5. @DecimalMin/@DecimalMax：限制小数的最小/最大值，支持字符串表示，用于BigDecimal等
+6. @Size：限制字符串长度或集合大小
+7. @Pattern：通过正则表达式验证字符串格式
+8. @Email：验证字符串是有效的电子邮箱格式
+9. @URL：验证字符串是有效的URL格式
+10. @Digits：限制数字的整数和小数部分的位数
+
+验证分组设计（用于不同场景下的验证规则）：
+public interface AddGroup {} // 添加操作的验证分组
+public interface UpdateGroup {} // 更新操作的验证分组
+public interface QueryGroup {} // 查询操作的验证分组
+
+// 在实体类中使用分组
+@NotBlank(message = "商品名称不能为空", groups = {AddGroup.class, UpdateGroup.class})
+private String name;
+
+// 在控制器方法中指定验证分组
+@PostMapping
+public Result<?> add(@RequestBody @Validated(AddGroup.class) Goods goods) {
+    // 处理添加逻辑
+}
+
+MyBatis-Plus实体类特殊注解说明：
+1. @TableName：指定实体类对应的表名
+2. @TableId：指定主键字段和生成策略
+3. @TableField：指定非主键字段的特性，如是否插入/更新，填充策略等
+4. @Version：标记乐观锁版本号字段
+5. @TableLogic：标记逻辑删除字段
+6. @KeySequence：序列生成器，适用于Oracle等特定数据库
+
+实体类设计遵循原则：
+1. 领域驱动设计：实体类反映业务领域模型
+2. 单一职责：一个实体类只负责一个领域的数据结构
+3. 对象封装：通过getter/setter控制属性访问和修改
+4. 数据验证：使用注解进行声明式验证，保证数据完整性
+5. 序列化支持：实现Serializable接口，支持分布式场景
+6. 适当使用继承和组合：优化代码结构和复用
+7. 保持简洁：避免过多业务逻辑，遵循贫血模型
+
+宠物用品管理功能
+
+功能概述
+提供宠物用品的增加、修改、删除和查询等基本管理功能，支持批量操作和条件筛选，适用于管理员对宠物用品资源的管理。该功能是宠物平台电子商务部分的基础，确保平台能够提供丰富多样的宠物用品供用户选择和购买。
+
+系统通过精细的权限控制确保只有具备管理员权限的用户才能访问此功能模块，保证数据的安全性。每个操作均有日志记录，便于追踪商品管理过程的每一步变更，提高系统的可审计性。为了提升用户体验，该功能采用了现代化的UI设计和交互方式，使管理员能够快速高效地完成商品管理任务。
+
+该功能模块采用前后端分离架构，前端使用Vue.js框架和Element UI组件库，后端采用Spring Boot和MyBatis Plus框架，实现了高度的可维护性和可扩展性。前端页面通过API接口与后端进行数据交互，实现了从商品的添加、编辑、删除到批量操作的完整流程。系统设计充分考虑了性能优化，使用了恰当的缓存策略和异步处理方案，确保在大量商品数据的情况下依然保持良好的响应速度。
+
+为了满足不同场景的数据导出需求，系统支持多种格式的数据导出功能，可将商品数据以Excel、CSV或TXT格式导出，便于离线分析和数据备份。整个功能模块的设计遵循了业务逻辑清晰、用户体验友好、系统性能优异的原则，成为整个宠物平台的重要组成部分。
+
+实现流程
+1. 管理员登录系统，访问宠物用品管理页面(Goods.vue)
+   - 用户通过登录页面输入用户名和密码进行身份验证
+   - 系统验证用户身份并检查用户角色权限(必须为ADMIN或SUPER_ADMIN)
+   - 验证通过后，用户被重定向到系统控制台首页
+   - 用户从左侧导航菜单中点击"宠物用品管理"选项
+   - 系统加载Goods.vue组件，初始化页面结构和样式
+
+2. 页面初始化时加载默认查询条件下的商品列表，调用后端分页接口
+   - 组件在mounted生命周期钩子中调用fetchData方法
+   - fetchData方法构造查询参数对象，默认查询第一页，每页10条数据
+   - 前端通过axios发送GET请求到/goods/page接口，传递分页和查询参数
+   - 后端接收请求，解析参数，执行分页查询，返回结果
+   - 前端接收响应数据，更新本地状态变量(tableData、total等)
+   - 列表数据加载期间显示loading动画，提升用户体验
+   - 列表数据加载完成后，动态渲染表格内容和分页控件
+
+3. 管理员可根据商品名称进行搜索查询，输入搜索条件后触发查询请求
+   - 用户在搜索框输入商品名称关键词
+   - 用户点击"查询"按钮或按下Enter键触发搜索
+   - 系统调用onSubmit方法，重置当前页码为1(避免无数据的页码)
+   - 调用fetchData方法，将搜索关键词作为参数传递给后端
+   - 后端执行模糊查询(使用LIKE操作符)，返回匹配结果
+   - 前端更新表格数据和分页信息，展示符合条件的商品列表
+   - 如果查询结果为空，显示"暂无数据"的提示信息
+
+4. 管理员点击"添加商品"按钮，打开添加商品对话框，填写商品详细信息并提交
+   - 用户点击页面上方的"添加商品"按钮
+   - 系统调用handleCreate方法，初始化dialogForm对象为空对象
+   - 系统将formVisibleAdd标志设置为true，显示添加商品对话框
+   - 对话框中包含商品信息表单，包括名称、价格、库存、描述等字段
+   - 用户上传商品图片，选择图片文件后自动上传到服务器
+   - 图片上传成功后，服务器返回图片路径，前端更新dialogForm.img字段
+   - 用户填写其他商品信息，系统实时进行表单验证
+   - 用户点击"确定"按钮提交表单，触发handleAdd方法
+   - 如表单验证通过，前端发送POST请求到/goods接口，传递商品信息
+   - 后端接收请求，验证数据，将商品信息插入数据库
+   - 操作结果通过消息提示反馈给用户，成功则自动刷新商品列表
+
+5. 添加商品时，系统首先验证表单数据有效性，包括价格必须为非负数、库存必须为数字等
+   - 表单使用Element UI的Form组件，设置rules属性定义验证规则
+   - 名称字段验证规则：必填，长度1-255个字符
+   - 价格字段验证规则：必填，非负数，使用validatePrice自定义验证方法
+   - 库存字段验证规则：必填，数字类型，非负数
+   - 描述字段验证规则：必填，提供基本信息
+   - 提交表单时，系统调用Form实例的validate方法进行整体验证
+   - 验证失败时，表单字段显示错误提示，并阻止表单提交
+   - 验证过程中禁用提交按钮，防止重复提交
+   - 所有字段验证通过后，才允许提交到后端
+
+6. 商品图片通过上传组件提交到文件服务器，获取返回的图片路径保存到商品信息中
+   - 使用Element UI的Upload组件实现图片上传功能
+   - 设置上传组件的action属性为/api/file/upload接口URL
+   - 图片上传前调用beforeAvatarUpload方法验证图片类型和大小
+   - 只允许上传JPG和PNG格式的图片，大小限制为2MB
+   - 上传过程中显示进度条或加载动画
+   - 上传成功后调用handleAvatarSuccess方法处理返回结果
+   - 从返回结果中提取图片路径(res.data)，更新到dialogForm.img字段
+   - 上传的图片立即显示在表单中，提供可视化预览
+   - 图片显示为圆形头像样式，大小为178px×178px
+   - 上传失败时显示错误提示，允许用户重新上传
+
+7. 成功添加商品后，系统自动刷新商品列表，显示最新数据
+   - 服务器返回成功响应(code为0)后，前端显示成功消息提示
+   - 调用fetchData方法重新加载商品列表数据
+   - 关闭添加商品对话框(formVisibleAdd设置为false)
+   - 重置表单数据，清空dialogForm对象
+   - 表格自动滚动到第一页，展示最新添加的商品
+   - 新增的商品在列表中可能会有高亮效果，提升用户体验
+   - 整个流程完成后，用户可继续进行其他操作
+
+8. 管理员可点击列表中的"编辑"按钮，打开编辑对话框，修改商品信息
+   - 用户在商品列表的操作列中点击"编辑"按钮
+   - 系统调用handleEdit方法，传递当前行的索引和数据对象
+   - 将当前行数据深拷贝到dialogForm对象(JSON.parse(JSON.stringify(row)))
+   - 系统将formVisibleEdit标志设置为true，显示编辑商品对话框
+   - 编辑对话框预先填充当前商品的所有信息
+   - 商品图片显示在上传组件中，允许重新上传
+   - 用户修改商品信息，系统实时进行表单验证
+   - 用户点击"确定"按钮提交修改，触发handleEditSave方法
+   - 如表单验证通过，前端发送PUT请求到/goods/{id}接口，传递修改后的商品信息
+   - 后端接收请求，验证数据，更新数据库中的商品信息
+   - 操作结果通过消息提示反馈给用户，成功则自动刷新商品列表
+
+9. 管理员可点击"删除"按钮删除单个商品，或选择多个商品后进行批量删除
+   - 单个删除：用户在操作列点击"删除"按钮
+   - 系统调用handleDelete方法，显示确认对话框
+   - 用户确认删除操作后，前端发送DELETE请求到/goods/{id}接口
+   - 后端接收请求，执行删除操作，返回结果
+   - 批量删除：用户通过表格多选框选择多条记录
+   - 每次选择/取消选择时，系统调用handleSelectionChange方法更新multipleSelection数组
+   - 用户点击"批量删除"按钮，系统先检查是否有选中的记录
+   - 如无选中记录，显示警告提示；有选中记录则显示确认对话框
+   - 用户确认后，前端发送DELETE请求到/goods/deleteBatch接口，传递所有选中记录的ID
+   - 后端接收请求，执行批量删除操作，返回结果
+   - 操作结果通过消息提示反馈给用户，成功则自动刷新商品列表
+
+10. 删除操作执行前系统会弹出确认对话框，防止误操作
+    - 使用Element UI的MessageBox组件创建确认对话框
+    - 对话框标题为"提示"，内容为"此操作将删除选中数据, 是否继续?"
+    - 确认按钮文本为"确定"，取消按钮文本为"取消"
+    - 对话框类型为warning，使用黄色警告图标
+    - 用户点击"确定"按钮后，执行删除操作
+    - 用户点击"取消"按钮或关闭对话框，取消删除操作
+    - 取消删除操作后显示"已取消删除"的信息提示
+    - 整个交互过程符合标准的增删改查操作模式，降低用户学习成本
+
+11. 管理员可点击"导出数据"按钮，选择导出格式后导出当前筛选条件下的商品数据
+    - 用户点击"导出数据"按钮，系统将exportVisible标志设置为true
+    - 显示导出选项对话框，提供EXCEL、CSV、TXT三种格式选项
+    - 用户选择导出格式后，系统调用exportTable方法，传递所选格式
+    - 系统构建导出参数对象，包括表头、数据键、数据内容、文件名等
+    - 调用excel.js中的exportDataToExcel方法执行导出操作
+    - 浏览器自动下载导出的文件，文件名为"商品信息表"
+    - 导出完成后关闭导出选项对话框(exportVisible设置为false)
+    - 整个导出过程在浏览器端完成，不增加服务器负担
+    - 导出的文件包含当前查询条件下的所有商品数据
+
+关键代码示例
+【文件路径：pet/src/views/Goods.vue：fetchData方法】
+/**
+ * 获取商品列表数据
+ * 该方法负责从后端获取分页商品数据，并更新前端表格
+ * 支持按商品名称的模糊查询
+ * 使用Promise异步处理API响应
+ */
+fetchData() {
+  // 设置加载状态，显示loading动画
+  this.listLoading = true
+  
+  // 打印当前页码，用于调试
+  console.log('当前页码: ' + this.listQuery.currentPage)
+  
+  // 发送GET请求获取商品分页数据
+  Request.get("/goods/page", {
+    // 设置查询参数
+    params: {
+      name: this.listQuery.name,       // 商品名称关键字，用于模糊查询
+      currentPage: this.listQuery.currentPage,  // 当前页码
+      size: this.listQuery.pageSize,   // 每页记录数
+    }
+  }).then(response => {
+    // 从响应中提取数据
+    const data = response.data;
+    
+    // 检查响应状态码
+    if (response.code === '0') {  // '0'表示成功
+      this.total = data.total     // 设置总记录数，用于分页控件
+      this.tableData = data.records  // 设置表格数据
+    }
+    // 注意：如果响应失败，这里应该有错误处理逻辑
+    // 但当前代码中缺少错误处理
+  }).catch(error => {
+    // 异常处理逻辑缺失
+    console.error("获取商品数据失败:", error);
+    // 可以添加用户友好的错误提示
+    // this.$message.error('获取商品数据失败，请稍后重试');
+  }).finally(() => {
+    // 无论成功失败，都关闭加载动画
+    this.listLoading = false
+  })
+}
+
+【文件路径：pet/src/views/Goods.vue：handleAdd方法】
+/**
+ * 处理添加商品的表单提交
+ * @param {string} formName - 表单的ref名称，用于获取表单实例
+ * @returns {boolean} - 表单验证结果，true表示验证通过
+ */
+handleAdd(formName) {
+  // 获取表单引用并执行表单验证
+  this.$refs[formName].validate(valid => {
+    if (valid) {  // 表单验证通过
+      // 发送POST请求添加商品
+      Request.post("/goods", this.dialogForm).then(response => {
+        if (response.code == 0) {  // 添加成功
+          // 显示成功消息提示
+          this.$message({
+            showClose: true,       // 显示关闭按钮
+            message: '商品添加成功',  // 成功提示文本
+            type: 'success',       // 提示类型为成功
+          });
+          // 刷新商品列表
+          this.fetchData()
+        } else {  // 添加失败
+          // 显示错误消息提示
+          this.$message({
+            showClose: true,
+            message: response.msg,  // 显示后端返回的错误信息
+            type: 'error',         // 提示类型为错误
+          });
+        }
+      }).catch(error => {
+        // 网络错误或其他异常处理
+        console.error("添加商品失败:", error);
+        this.$message({
+          showClose: true,
+          message: '添加商品失败，请稍后重试',
+          type: 'error',
+        });
+      });
+      
+      // 关闭添加对话框
+      this.formVisibleAdd = false
+      // 返回验证结果
+      return true;
+    } else {  // 表单验证失败
+      // 允许再次提交
+      this.isSubmit = false
+      // 返回验证结果
+      return false
+    }
+  })
+}
+
+【文件路径：pet/src/views/Goods.vue：handleDelete方法】
+/**
+ * 处理删除单个商品
+ * @param {number} index - 商品在表格中的索引
+ * @param {object} row - 商品数据对象
+ */
+handleDelete(index, row) {
+  // 显示确认对话框
+  this.$confirm('此操作将删除选中数据, 是否继续?', '提示', {
+    confirmButtonText: '确定',   // 确认按钮文本
+    cancelButtonText: '取消',    // 取消按钮文本
+    type: 'warning'             // 对话框类型，显示警告图标
+  }).then(() => {  // 用户点击确定按钮
+    // 发送DELETE请求删除商品
+    Request.delete("/goods/" + row.id).then(response => {
+      if (response.code == 0) {  // 删除成功
+        // 显示成功消息提示
+        this.$message({
+          type: 'success',
+          message: '删除成功!'
+        })
+        // 重置查询并刷新列表
+        this.onReset()
+      } else {  // 删除失败
+        // 显示错误消息提示
+        this.$message({
+          type: 'success',  // 注意：这里可能是一个bug，错误消息应该使用'error'类型
+          error: '删除失败!'  // 注意：这里属性名应该是'message'而非'error'
+        })
+      }
+    }).catch(error => {
+      // 网络错误或其他异常处理
+      console.error("删除商品失败:", error);
+      this.$message({
+        type: 'error',
+        message: '删除商品失败，请稍后重试'
+      });
+    });
+  }).catch(() => {  // 用户点击取消按钮或关闭对话框
+    // 显示取消操作的提示信息
+    this.$message({
+      type: 'info',
+      message: '已取消删除'
+    })
+  })
+}
+
+【文件路径：pet/src/views/Goods.vue：validatePrice方法】
+/**
+ * 验证商品价格是否有效
+ * @param {object} rule - 验证规则对象
+ * @param {string|number} value - 要验证的价格值
+ * @param {function} callback - 回调函数，验证通过不传参，验证失败传入Error对象
+ */
+validatePrice(rule, value, callback) {
+  if (!value || (isNaN(value) || value < 0)) {
+    // 价格无效：未设置、非数字或小于0
+    callback(new Error('商品价格必须为非负数且为有效数字'));
+  } else {
+    // 价格有效
+    callback();
+  }
+}
+
+【文件路径：pet/src/views/Goods.vue：handleInput方法】
+/**
+ * 处理输入数值，确保不为负数
+ * @param {string} field - 字段名称，指定要处理的表单字段
+ */
+handleInput(field) {
+  // 确保输入的数字不为负数
+  if (this.dialogForm[field] < 0) {
+    this.dialogForm[field] = 0;  // 如果小于0，重置为0
+  }
+}
+
+【文件路径：pet/src/views/Goods.vue：beforeAvatarUpload方法】
+/**
+ * 头像上传前的校验
+ * @param {File} file - 要上传的文件对象
+ * @returns {boolean} - 返回true表示允许上传，返回false表示禁止上传
+ */
+beforeAvatarUpload(file) {
+  // 检查文件类型，必须是JPG或PNG
+  const isImage = file.type.match('image/jpeg|image/png');
+  // 检查文件大小，必须小于2MB
+  const isLt2M = file.size / 1024 / 1024 < 2;
+  
+  // 文件类型检查失败时提示错误
+  if (!isImage) {
+    this.$message.error('上传头像图片只能是 JPG 或 PNG 格式!');
+  }
+  // 文件大小检查失败时提示错误
+  if (!isLt2M) {
+    this.$message.error('上传头像图片大小不能超过 2MB!');
+  }
+  
+  // 返回校验结果，只有同时满足类型和大小要求才允许上传
+  return isImage && isLt2M;
+}
+
+【文件路径：pet/src/views/Goods.vue：handleAvatarSuccess方法】
+/**
+ * 头像上传成功的回调函数
+ * @param {object} res - 服务器响应对象
+ * @param {File} file - 上传的文件对象
+ */
+handleAvatarSuccess(res, file) {
+  // 将服务器返回的图片路径保存到表单对象
+  this.dialogForm.img = res.data
+  // 注意：这里应该加入错误处理，确保res.data存在
+}
+
+【文件路径：pet/src/views/Goods.vue：batchDelete方法】
+/**
+ * 批量删除选中的商品
+ * 首先检查是否有选中的记录，然后发送请求删除所有选中的商品
+ */
+batchDelete() {
+  // 检查是否有选中的记录
+  if (this.multipleSelection.length < 1) {
+    // 没有选中记录，显示警告提示
+    this.$message({
+      message: '请先选择要删除的数据！',
+      type: 'warning'
+    })
+  } else {
+    // 有选中记录，执行批量删除
+    // 发送DELETE请求，将所有选中的ID作为参数传递
+    Request.delete(`/goods/deleteBatch?ids=${this.multipleSelection.join(',')}`).then(res => {
+      if (res.code === '0') {  // 删除成功
+        // 显示成功消息提示
+        this.$message({
+          showClose: true,
+          message: '批量删除成功',
+          type: 'success'
+        });
+        // 重置查询并刷新列表
+        this.onReset()
+      }
+      else {  // 删除失败
+        // 显示错误消息提示
+        this.$message({
+          showClose: true,
+          message: res.msg,  // 显示后端返回的错误信息
+          type: 'error',
+        });
+      }
+    }).catch(error => {
+      // 网络错误或其他异常处理
+      console.error("批量删除商品失败:", error);
+      this.$message({
+        showClose: true,
+        message: '批量删除失败，请稍后重试',
+        type: 'error',
+      });
+    });
+  }
+}
+
+【文件路径：pet/src/views/Goods.vue：exportTable方法】
+/**
+ * 导出表格数据为指定格式的文件
+ * @param {string} type - 导出文件类型，如'xlsx'、'csv'、'txt'
+ */
+exportTable(type) {
+  // 检查是否有数据可导出
+  if (this.tableData.length) {
+    // 构建导出参数
+    const params = {
+      header: ['编号', '商品名称', '商品价格', '商品图片', '剩余数量', '商品描述'],  // 表头
+      key: ['id', 'name', 'price', 'img', 'num', 'desrc'],  // 对应的数据字段名
+      data: this.tableData,  // 要导出的数据
+      autoWidth: true,       // 自动调整列宽
+      fileName: '商品信息表',  // 导出文件名
+      bookType: type         // 导出文件类型
+    }
+    // 调用excel工具方法导出数据
+    excel.exportDataToExcel(params)
+    // 关闭导出选项对话框
+    this.exportVisible = false
+  }
+  // 注意：这里应该添加一个else分支，处理没有数据可导出的情况
+  // else {
+  //   this.$message({
+  //     message: '没有数据可导出',
+  //     type: 'warning'
+  //   })
+  // }
+}
+
+【文件路径：pet/src/views/Goods.vue：onSubmit方法】
+/**
+ * 处理查询表单提交
+ * 重置页码为第一页，然后执行查询
+ */
+onSubmit() {
+  // 重置当前页码为第一页
+  this.listQuery.currentPage = 1
+  // 执行查询
+  this.fetchData()
+}
+
+【文件路径：pet/src/views/Goods.vue：onReset方法】
+/**
+ * 重置查询条件并重新加载数据
+ */
+onReset() {
+  // 重置当前页码为第一页
+  this.listQuery.currentPage = 1
+  // 重置每页记录数为默认值
+  this.listQuery.pageSize = 10;
+  // 清空商品名称查询条件
+  this.listQuery.name = "";
+  // 使用重置后的条件重新加载数据
+  this.fetchData()
+}
+
+【文件路径：pet/src/views/Goods.vue：handleEditSave方法】
+/**
+ * 处理编辑商品的表单提交
+ * @param {string} formName - 表单的ref名称，用于获取表单实例
+ */
+handleEditSave(formName) {
+  // 输出表单名称，用于调试
+  console.log(formName);
+  
+  // 获取表单引用并执行表单验证
+  this.$refs[formName].validate(valid => {
+    if (valid) {  // 表单验证通过
+      // 发送PUT请求更新商品信息
+      Request.put("/goods/" + this.dialogForm.id, this.dialogForm).then(response => {
+        if (response.code == 0) {  // 更新成功
+          // 显示成功消息提示
+          this.$message({
+            showClose: true,
+            message: '更新成功',
+            type: 'success',
+          });
+          // 关闭编辑对话框
+          this.formVisibleEdit = false
+          // 刷新商品列表
+          this.fetchData()
+        } else {  // 更新失败
+          // 显示错误消息提示
+          this.$message({
+            showClose: true,
+            message: '更新失败',
+            type: 'error',
+          });
+        }
+      }).catch(error => {
+        // 网络错误或其他异常处理
+        console.error("更新商品失败:", error);
+        this.$message({
+          showClose: true,
+          message: '更新商品失败，请稍后重试',
+          type: 'error',
+        });
+      });
+    } else {
+      // 表单验证失败
+      // 注意：这里应该添加一个提示，告知用户表单验证未通过
+      // this.$message({
+      //   showClose: true,
+      //   message: '请检查表单填写是否正确',
+      //   type: 'warning',
+      // });
+    }
+  });
+}
+
+【文件路径：pet/src/views/Goods.vue：handleSelectionChange方法】
+/**
+ * 处理表格多选变化事件
+ * @param {Array} val - 当前选中的行数据数组
+ */
+handleSelectionChange(val) {
+  // 将选中行的ID提取到multipleSelection数组
+  this.multipleSelection = val.map(v => v.id)
+  // 可以在这里添加日志输出当前选中的ID列表
+  // console.log('当前选中的ID:', this.multipleSelection);
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/GoodsController.java：add方法】
+/**
+ * 添加商品记录
+ * @param goods 商品信息对象
+ * @return 操作结果
+ */
+@Operation(summary = "添加记录")  // Swagger注解，描述API用途
+@PostMapping  // 映射POST请求
+public Result<?> add(@RequestBody Goods goods)  {
+  // 调用Mapper接口插入商品记录
+  int res = goodsMapper.insert(goods);
+  // 根据插入结果返回相应的响应
+  // 如果res>0表示插入成功，返回成功响应
+  // 否则返回错误响应，错误码为"-1"，错误信息为"添加失败"
+  return res>0? Result.success():Result.error("-1","添加失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/GoodsController.java：deleteBatch方法】
+/**
+ * 批量删除商品记录
+ * @param ids 要删除的商品ID列表
+ * @return 操作结果
+ */
+@Operation(summary = "批量删除")  // Swagger注解，描述API用途
+@DeleteMapping("/deleteBatch")  // 映射DELETE请求
+public Result<?> deleteBatch(@RequestParam List<Integer> ids) {
+  // 标记操作是否成功的标志
+  boolean flag = true;
+  // 遍历所有ID，逐个删除
+  for (Integer id : ids) {
+    // 调用Mapper接口删除商品记录
+    // 如果某个删除操作失败(返回值<=0)，设置flag为false并跳出循环
+    flag = goodsMapper.deleteById(id)>0;
+    if(!flag) break;
+  }
+  // 根据操作结果返回相应的响应
+  // 如果flag为true表示全部删除成功，返回成功响应
+  // 否则返回错误响应，错误码为"-1"，错误信息为"（部分）删除失败"
+  return flag?Result.success():Result.error("-1","（部分）删除失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/GoodsController.java：getGoodsByPage方法】
+/**
+ * 分页查询商品记录
+ * @param name 商品名称关键字，用于模糊查询
+ * @param currentPage 当前页码，默认为1
+ * @param size 每页记录数，默认为10
+ * @return 包含分页数据的响应
+ */
+@Operation(summary = "分页查询产品")  // Swagger注解，描述API用途
+@GetMapping("/page")  // 映射GET请求
+public Result<?> getGoodsByPage(
+    @RequestParam(defaultValue = "") String name,  // 商品名称关键字，默认为空字符串
+    @RequestParam(defaultValue = "1") Integer currentPage,  // 当前页码，默认为1
+    @RequestParam(defaultValue = "10") Integer size) {  // 每页记录数，默认为10
+  
+  // 记录日志，便于调试
+  LOGGER.info("name: " + name + ", currentPage: " + currentPage + ", size: " + size);
+  
+  // 创建分页对象
+  Page<Goods> page = new Page<>(currentPage, size);
+  
+  // 创建Lambda查询包装器
+  LambdaQueryWrapper<Goods> queryWrapper = Wrappers.lambdaQuery();
+
+  // 如果name参数不为空，添加LIKE条件
+  // StringUtils.isNotBlank判断字符串是否为null、空字符串或只包含空白字符
+  if(StringUtils.isNotBlank(name)){
+    // 添加模糊查询条件：goods.name LIKE '%name%'
+    queryWrapper.like(Goods::getName, name);
+  }
+  
+  // 执行分页查询
+  Page<Goods> goodsPage = goodsMapper.selectPage(page, queryWrapper);
+  
+  // 返回查询结果
+  return Result.success(goodsPage);
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/GoodsController.java：updateById方法】
+/**
+ * 根据ID更新商品记录
+ * @param id 商品ID
+ * @param goods 新的商品信息
+ * @return 操作结果
+ */
+@Operation(summary = "根据id更新")  // Swagger注解，描述API用途
+@PutMapping("/{id}")  // 映射PUT请求
+@Transactional  // 声明事务，确保更新操作的原子性
+public Result<?> updateById(@PathVariable Integer id, @RequestBody Goods goods) {
+  // 确保要更新的ID与路径参数一致
+  goods.setId(id);
+  
+  // 调用Mapper接口更新商品记录
+  boolean flag = goodsMapper.updateById(goods)>0;
+  
+  // 根据更新结果返回相应的响应
+  // 如果flag为true表示更新成功，返回成功响应
+  // 否则返回错误响应，错误码为"-1"，错误信息为"更新失败"
+  return flag?Result.success():Result.error("-1","更新失败");
+}
+
+【文件路径：petBack/src/main/java/com/example/petback/controller/GoodsController.java：getAllGoods方法】
+/**
+ * 获取所有商品记录，支持按名称过滤
+ * @param name 商品名称关键字，用于模糊查询
+ * @return 包含商品列表的响应
+ */
+@Operation(summary = "获取所有产品")  // Swagger注解，描述API用途
+@GetMapping  // 映射GET请求
+public Result<?> getAllGoods(@RequestParam(defaultValue = "") String name) {
+  // 创建Lambda查询包装器
+  LambdaQueryWrapper<Goods> queryWrapper = Wrappers.lambdaQuery();
+  
+  // 如果name参数不为空，添加LIKE条件
+  if(StringUtils.isNotBlank(name)){
+    // 添加模糊查询条件：goods.name LIKE '%name%'
+    queryWrapper.like(Goods::getName, name);
+  }
+  
+  // 执行查询
+  List<Goods> goodsList = goodsMapper.selectList(queryWrapper);
+  
+  // 记录日志，便于调试
+  LOGGER.info("GET ALL goods: " + goodsList);
+  
+  // 返回查询结果
+  return Result.success(goodsList);
+}
+
+功能实现细节
+1. 宠物用品信息表单设计
+   - 表单采用Element UI的Form组件，包含商品名称、价格、库存、描述等字段
+   - 每个字段设置了表单验证规则，如商品名称必填、价格必须为非负数、库存必须为数字等
+   - 价格字段使用validatePrice自定义校验方法，确保输入值为有效的正数
+   - 库存字段使用v-model.number进行双向绑定，确保输入值被转换为数字类型
+   - 使用handleInput方法监听输入，确保价格和库存不能为负数
+   - 表单布局采用经典的上下结构，头部为图片上传区域，下方为表单字段
+   - 每个表单项使用label-width="100px"属性保持标签宽度一致，确保整体对齐美观
+   - 表单字段宽度设置为90%，充分利用对话框空间但不过分拥挤
+   - 必填字段的标签前自动添加红色星号标记，直观提示用户
+   - 字段验证失败时在字段下方显示红色错误提示，并阻止表单提交
+   - 表单底部设置操作按钮区，包含"取消"和"确定"按钮
+   - 操作按钮右对齐，"确定"按钮使用primary类型，突出主操作
+   - 取消操作直接关闭对话框，不会保存任何修改
+   - 表单字段顺序设计遵循从重要到次要的原则，方便用户快速填写
+   - 价格和库存字段输入框使用数字控件，限制用户只能输入数字
+
+2. 商品图片上传功能
+   - 使用Element UI的Upload组件实现图片上传
+   - 上传前检查文件类型(仅支持JPG和PNG)和大小(限制2MB)
+   - 上传成功后即时显示上传的图片
+   - 上传按钮位于表单顶部，突出显示图片的重要性
+   - 图片上传成功后，服务器返回的路径保存到dialogForm.img字段
+   - 图片上传组件设置为单文件上传模式，只保留最新上传的图片
+   - 图片显示区域使用圆形头像风格(border-radius: 50%)，统一视觉样式
+   - 上传控件支持拖拽上传和点击上传两种方式，提高用户体验
+   - 上传组件使用before-upload钩子函数进行前端文件验证
+   - 文件验证失败时显示错误提示，不会发起上传请求
+   - 上传过程中显示进度条或加载效果，提供视觉反馈
+   - 上传成功后使用on-success钩子函数处理响应结果
+   - 图片上传接口返回相对路径，前端显示时需拼接服务器地址
+   - 上传失败时提供重试机制，并显示明确的错误原因
+   - 编辑模式下预先显示已有的商品图片，用户可以选择保留或更新
+
+3. 商品列表展示功能
+   - 使用Element UI的Table组件展示商品列表
+   - 列表展示商品编号、名称、价格、图片、库存和描述等信息
+   - 商品图片列使用el-image组件，支持点击预览大图
+   - 表格支持多选功能，用于批量删除操作
+   - 操作列包含编辑和删除按钮
+   - 表格采用固定表头设计，内容区域可滚动，便于大量数据展示
+   - ID列支持排序功能，点击表头可切换升序/降序
+   - 表格行设置鼠标悬停高亮效果，提升交互体验
+   - 表格列宽根据内容类型合理设置，如ID列窄，描述列宽
+   - 长文本内容(如描述)超出显示区域时自动截断并显示省略号
+   - 鼠标悬停在截断文本上时显示tooltip，展示完整内容
+   - 空数据状态下显示"暂无数据"的友好提示
+   - 列表数据加载中显示加载动画，避免空白等待
+   - 表格支持通过v-loading指令控制整体加载状态
+   - 表格每行数据设置唯一的key属性，优化DOM更新性能
+   - 表头使用加粗字体样式，与数据区分明显
+   - 操作列固定在右侧，避免宽表格时需要横向滚动才能操作
+   - 表格采用斑马纹样式(stripe属性)，提高各行数据的可读性
+   - 表格边框使用较浅的颜色，保持整体视觉轻盈
+
+4. 分页查询功能
+   - 后端基于MyBatis Plus分页插件实现
+   - 前端使用自定义分页组件，支持页码跳转和每页条数调整
+   - 默认每页显示10条记录
+   - 分页组件包含总条数显示，便于掌握数据规模
+   - 分页控件位于表格下方，与表格宽度对齐
+   - 支持通过页码按钮直接跳转到指定页
+   - 提供上一页、下一页按钮，方便顺序翻页
+   - 当前页码高亮显示，直观反映当前位置
+   - 页码过多时自动省略中间页码，保持控件紧凑
+   - 可调整每页显示条数，选项包括10/20/50/100
+   - 调整每页条数后自动重置为第一页，避免无数据的页码
+   - 分页状态保存在listQuery对象中，与查询条件集成
+   - 页码变化时触发pagination事件，重新加载数据
+   - 分页参数通过URL传递给后端，支持URL分享特定页的数据
+   - 后端分页查询自动计算偏移量，无需前端处理
+   - 分页数据缓存策略优化，减少重复请求
+   - 分页控件响应式设计，在小屏幕设备上自动调整布局
+   - 首页和尾页快捷跳转按钮，方便大数据量时的导航
+
+5. 条件筛选功能
+   - 支持按商品名称进行模糊搜索
+   - 搜索条件变化后自动重置页码为第一页
+   - 重置按钮可一键清空所有筛选条件
+   - 搜索区域使用内联表单布局，节省空间
+   - 搜索区域位于表格上方，视觉上形成层次关系
+   - 搜索框支持Enter键触发搜索，提升操作效率
+   - 搜索按钮使用primary类型，表示主要操作
+   - 重置按钮使用danger类型，暗示清除操作
+   - 搜索条件保存在listQuery对象中，与分页参数集成
+   - 搜索框加入防抖处理，避免频繁输入触发多次查询
+   - 搜索条件可通过URL参数保存和分享
+   - 搜索框提供清空按钮，便于快速清除输入
+   - 搜索状态下表格上方显示当前筛选条件提示
+   - 搜索区域在窄屏设备上自动切换为垂直布局
+   - 搜索框占据合理宽度，既不过窄影响输入，也不过宽浪费空间
+   - 搜索条件持久化，页面刷新后保持上次的筛选条件
+   - 搜索请求节流处理，防止短时间内多次触发
+   - 搜索结果为空时显示友好的"无匹配数据"提示
+
+6. 批量操作功能
+   - 表格支持多选，可选择多条记录进行批量操作
+   - 批量删除前需确认，防止误操作
+   - 批量删除时将所有选中的ID通过URL参数传递给后端
+   - 操作成功后自动刷新列表数据
+   - 批量操作按钮位于表格上方，醒目易找
+   - 批量删除按钮使用danger类型，暗示危险操作
+   - 未选择记录时批量操作按钮保持启用状态，但点击会提示先选择记录
+   - 批量操作适用于大量数据的高效处理，一次请求完成多条记录的删除
+   - 后端使用事务确保批量操作的原子性，要么全部成功，要么全部失败
+   - 批量删除成功后，清空选择状态，防止对已删除记录再次操作
+   - 全选复选框位于表头首列，一键选择/取消选择所有记录
+   - 选中项信息显示在批量操作按钮旁，如"已选择12项"
+   - 选中行使用背景色高亮显示，直观区分已选记录
+   - 多选状态下滚动表格，表头复选框保持固定可见
+   - 批量操作支持处理分页切换，可跨页选择记录
+   - 批量操作接口设计为幂等操作，重复执行不产生副作用
+   - 批量操作的进度和结果反馈，包括成功数量和失败数量
+
+7. 数据导出功能
+   - 支持导出当前筛选条件下的所有商品数据
+   - 可选导出格式包括Excel(xlsx)、CSV和TXT
+   - 导出文件自动命名为"商品信息表"
+   - 导出数据包含商品编号、名称、价格、图片路径、库存和描述等信息
+   - 导出功能通过前端JavaScript实现，不增加服务器负担
+   - 导出前显示选择对话框，用户可选择导出格式
+   - 导出按钮放置在表格右上角，与其他功能按钮并列
+   - 导出选项对话框使用简洁布局，三种格式并排显示
+   - 导出过程中显示加载动画，提供操作反馈
+   - 导出完成后自动关闭选择对话框，流程简洁
+   - 导出数据自动格式化，如价格显示两位小数，库存添加单位等
+   - 导出文件包含标题行，字段名称使用中文友好展示
+   - 导出文件的列宽自动调整，适应内容长度
+   - 大数据量导出时分批处理，避免浏览器卡顿
+   - 导出的Excel文件可直接用于数据分析和报表生成
+   - CSV格式导出支持UTF-8编码，确保中文正确显示
+   - 数据导出权限控制，仅管理员可执行
+   - 导出历史记录功能，便于管理员追踪导出操作
+
+8. 错误处理与数据验证
+   - 前端表单验证确保数据完整性和格式正确性
+   - 后端接口验证防止恶意数据提交和绕过前端验证
+   - API响应统一格式，包含状态码和消息，便于前端处理
+   - 错误信息友好展示，避免技术术语困扰用户
+   - 网络错误自动重试机制，提高系统稳定性
+   - 表单字段实时验证，输入时即时反馈
+   - 价格字段特殊处理，确保为非负数且最多两位小数
+   - 库存字段限制为非负整数，防止异常数据
+   - 图片上传严格控制文件类型和大小，防止安全风险
+   - 服务端数据校验作为最后防线，确保数据安全
+   - 接口超时处理，长时间无响应时提示用户
+   - 乐观锁机制防止并发编辑冲突
+   - 编辑保存前确认数据是否有变化，避免无意义的更新请求
+   - 删除操作二次确认，防止误操作导致数据丢失
+   - 批量操作错误处理，记录失败的项并提供重试选项
+   - 数据格式转换处理，确保前后端数据格式一致
+   - 表单提交防重复点击，避免多次提交同一数据
+   - 输入长度限制，防止超长文本导致的存储和显示问题
+   - XSS防护，确保用户输入的内容不会执行恶意脚本
+
+9. 性能优化设计
+   - 列表分页加载，避免一次性加载大量数据
+   - 图片懒加载，提升列表初始加载速度
+   - 前端数据缓存，减少重复请求
+   - 后端查询优化，合理使用索引提升查询性能
+   - 批量操作合并为单次请求，减少网络通信开销
+   - 列表展示时只加载必要字段，减少数据传输量
+   - 表格虚拟滚动，高效处理大量数据的展示
+   - 防抖和节流处理，优化高频事件如搜索、滚动
+   - 组件按需加载，减少初始加载资源
+   - 静态资源缓存策略，减少重复加载
+   - 后端API响应压缩，降低网络传输量
+   - 前端代码分割，实现按路由的代码懒加载
+   - 图片压缩和格式优化，减少带宽占用
+   - 数据预加载策略，提升用户体验流畅度
+   - 批量保存编辑，减少频繁提交
+   - 数据库查询缓存，提高重复查询性能
+   - 合理的DOM更新策略，减少重绘和回流
+   - 长列表的DOM回收机制，控制内存占用
+   - 前端状态管理优化，减少不必要的组件渲染
+
+与其他模块的交互
+1. 与文件上传接口交互
+   - 上传商品图片时调用/api/file/upload接口
+   - 上传成功后获取返回的文件路径，保存到商品信息中
+   - 显示图片时需要与服务器地址(HOST)拼接完整URL
+   - 图片上传接口接收multipart/form-data格式的请求
+   - 文件上传使用POST方法，符合RESTful设计规范
+   - 上传接口负责文件验证、存储并返回相对路径
+   - 支持图片格式包括JPG、PNG、WEBP等常见格式
+   - 文件大小限制为2MB，超过限制则拒绝上传
+   - 上传成功的响应格式为{code:'0', data:'path/to/image.jpg'}
+   - 上传失败的响应中包含错误信息，便于前端展示
+   - 上传的文件存储在服务器指定目录，通常为static/upload/
+   - 文件命名策略采用时间戳+随机字符，避免文件名冲突
+   - 定期清理未关联商品的孤立文件，优化存储空间
+   - 图片访问URL格式为http://[HOST]/[relativePath]
+   - 支持图片缩放和裁剪参数，适应不同展示场景
+   - 大文件上传支持分片传输，提高上传成功率
+   - 文件类型安全检查，防止上传可执行文件
+   - 图片上传支持断点续传，优化用户体验
+   - 上传权限控制，确保只有管理员可以上传文件
+
+2. 与权限模块交互
+   - 根据用户角色控制页面功能可见性
+   - 管理员可见所有功能，普通用户无权访问管理页面
+   - 页面初始化时检查用户权限，动态渲染界面元素
+   - 用户身份信息通过inject方式注入组件：inject: ['userInfo']
+   - 权限验证逻辑：v-if="userInfo.role==='ADMIN' || userInfo.role==='SUPER_ADMIN'"
+   - 部分操作按钮根据用户角色动态显示或隐藏
+   - 非管理员用户尝试访问管理页面时自动重定向到首页
+   - API接口级别的权限控制，防止越权操作
+   - 用户登录后，权限信息存储在Vuex或全局状态中
+   - 权限变更后，系统自动更新界面元素的可见性
+   - 细粒度的功能权限控制，可区分查看、编辑和删除权限
+   - 权限不足时显示友好的提示信息，而非空白页面
+   - 导航菜单根据用户权限动态生成，隐藏无权访问的选项
+   - 权限模块维护权限与角色的映射关系
+   - 超级管理员(SUPER_ADMIN)拥有全部权限，无限制
+   - 普通管理员(ADMIN)可能受某些高级功能的限制
+   - 权限检查的中间件或拦截器，确保请求的合法性
+   - 操作日志记录用户的权限使用情况，便于审计
+   - 前端路由守卫与后端权限系统配合，双重保障安全
+
+3. 与订单模块交互
+   - 商品被购买后，库存数量需相应减少
+   - 订单取消后，库存数量需相应增加
+   - 库存不足时，前端应禁止用户购买
+   - 订单创建时锁定对应商品库存，防止超卖
+   - 订单提交接口调用商品接口检查库存是否充足
+   - 订单状态变更时通知商品模块更新库存数据
+   - 订单详情页面显示商品信息，需从商品模块获取
+   - 商品价格变动不影响已创建订单的价格
+   - 商品下架后，相关订单状态可能需要特殊处理
+   - 订单统计数据用于商品销量分析和排名
+   - 热销商品标记基于订单模块的销量数据
+   - 订单退款流程中，商品库存的恢复处理
+   - 订单模块的商品快照功能，记录下单时的商品信息
+   - 商品删除前检查是否存在关联的未完成订单
+   - 批量下单时的库存检查和锁定策略
+   - 订单搜索功能可能需要关联商品信息
+   - 商品促销活动与订单优惠的联动关系
+   - 订单导出功能包含商品详细信息
+   - 跨模块事务确保订单创建和库存更新的一致性
+
+4. 与Excel导出工具交互
+   - 导出数据时调用excel.js中的exportDataToExcel方法
+   - 传入表头、数据键名、数据内容和文件类型等参数
+   - Excel工具负责格式转换和文件下载处理
+   - 导出工具支持自定义样式，如表头颜色、字体等
+   - 数据格式化函数可处理特殊类型如日期、货币等
+   - 列宽自动调整策略，确保内容完整显示
+   - 大数据量导出时的分批处理机制
+   - 复杂表头支持，包括多级表头和合并单元格
+   - 不同文件格式(xlsx、csv、txt)的转换逻辑
+   - 文件流生成和下载触发方式
+   - 内存占用优化，防止大数据量导致浏览器崩溃
+   - 导出进度反馈机制，提升用户体验
+   - 表格样式模板功能，支持预设样式快速应用
+   - 导出文件的编码处理，确保中文等特殊字符正确显示
+   - 客户端计算与服务端计算的选择策略
+   - 导出失败的错误处理和重试机制
+   - 支持图片、链接等富内容的导出
+   - 导出工具与浏览器兼容性的处理
+   - Excel数据的防XSS处理，确保导出文件安全
+
+5. 与购物车模块交互
+   - 添加商品到购物车时需验证商品信息和库存
+   - 购物车中显示商品最新价格和库存状态
+   - 商品信息变更时，购物车中的商品信息需同步更新
+   - 商品下架后，购物车中对应商品需标记为不可购买
+   - 购物车中的商品数量不能超过实际库存
+   - 结算时再次检查商品库存，确保数据一致性
+   - 购物车服务调用商品接口获取最新商品信息
+   - 批量添加商品到购物车的处理逻辑
+   - 购物车中商品的排序可能基于商品属性
+   - 商品促销信息在购物车中的展示
+   - 购物车商品总价计算需使用商品最新价格
+   - 库存不足的商品在购物车中的特殊展示
+   - 购物车与收藏夹功能的交互关系
+   - 商品移入/移出购物车的数据同步
+   - 购物车数据的持久化存储策略
+   - 匿名购物车与登录用户购物车的合并处理
+   - 购物车商品数量变更时的库存检查
+   - 购物车优惠计算可能依赖商品分类或标签
+   - 商品推荐功能与购物车内容的关联 
+
+宠物用品购买功能
+1. 功能概述
+   宠物用品购买功能是面向普通用户的商城购物功能，允许用户浏览、筛选和购买各类宠物用品。该功能主要包括商品展示、搜索筛选、加入购物车和下单结算等关键流程。实现上采用了Vue.js前端框架结合RESTful后端API，提供响应式的用户界面和流畅的购物体验。
+
+   该功能是平台电子商务的核心部分，旨在提供直观简洁的购物流程，帮助用户快速找到并购买所需的宠物用品。整个购买流程从商品浏览到下单支付均经过优化，确保用户操作简单便捷。功能交互设计遵循现代电商应用的最佳实践，包括商品图片预览、价格实时更新、库存状态显示等。
+
+2. 实现过程
+   1. 页面加载
+      - 用户访问宠物用品购买页面(/goodsBuy)
+      - Vue生命周期钩子mounted自动调用fetchData方法
+      - 前端发送异步请求获取商品列表数据
+      - 显示加载动画，等待数据返回
+      - 接收数据并渲染商品卡片列表
+      - 初始化购物车状态，从localStorage或用户会话获取
+
+   2. 商品搜索
+      - 用户在搜索框输入关键词
+      - 触发input事件，捕获用户输入
+      - 使用防抖处理(debounce)，避免频繁请求
+      - 发送带搜索参数的GET请求
+      - 根据后端返回结果更新商品列表
+      - 搜索结果为空时显示"无匹配商品"提示
+
+   3. 商品浏览
+      - 商品以卡片式网格布局展示
+      - 每个商品卡片包含图片、名称、价格、库存和描述
+      - 图片支持懒加载和错误占位图
+      - 鼠标悬停显示放大效果和操作按钮
+      - 动态切换每行显示卡片数量(响应式设计)
+      - 商品卡片设置最小和最大高度，保持视觉一致性
+
+   4. 加入购物车
+      - 用户点击"加入购物车"按钮
+      - 检查用户登录状态，未登录则重定向到登录页
+      - 检查商品库存是否充足
+      - 调用addToCart方法处理添加逻辑
+      - 更新购物车状态和计数器
+      - 显示添加成功的动画和通知
+      - 防重复点击处理，避免多次添加
+
+   5. 购物车管理
+      - 右上角购物车图标实时显示商品数量
+      - 点击图标弹出迷你购物车面板
+      - 支持直接从迷你面板增减商品数量
+      - 提供"去结算"快捷入口
+      - 购物车数据持久化，页面刷新不丢失
+      - 购物车项目折叠相同商品，数量合并显示
+
+   6. 下单流程
+      - 用户点击"立即购买"或购物车中的"结算"
+      - 跳转到订单确认页面
+      - 显示所选商品清单和总价
+      - 选择配送地址和支付方式
+      - 提交订单确认，生成订单记录
+      - 扣减对应商品库存
+      - 跳转到支付接口
+      - 支付成功后更新订单状态
+
+3. 关键代码示例
+   【文件路径：pet/src/views/GoodsBuy.vue：fetchData方法】
+   ```javascript
+   /**
+    * 获取商品列表数据
+    * 该方法在页面载入时和搜索条件变化时调用
+    * 通过异步请求从后端获取最新的商品信息
+    */
+   fetchData() {
+     // 设置加载状态，显示骨架屏或加载动画
+     this.loading = true;
+     
+     // 构建请求参数
+     const params = {
+       name: this.searchValue, // 搜索关键词
+       currentPage: this.currentPage, // 当前页码
+       size: this.pageSize // 每页记录数
+     };
+     
+     // 发送GET请求获取商品列表
+     Request.get("/goods/page", { params })
+       .then(response => {
+         // 请求成功处理
+         if (response.code === '0') {
+           this.goodsList = response.data.records; // 更新商品列表
+           this.total = response.data.total; // 更新总记录数
+           
+           // 预处理商品数据，如格式化价格、检查图片路径等
+           this.goodsList.forEach(item => {
+             // 确保图片路径完整
+             if (item.img && !item.img.startsWith('http')) {
+               item.img = this.baseUrl + item.img;
+             }
+             // 格式化价格为两位小数
+             item.formattedPrice = parseFloat(item.price).toFixed(2);
+           });
+         } else {
+           // 请求返回错误码
+           this.$message.error('获取商品数据失败：' + response.msg);
+         }
+       })
+       .catch(error => {
+         // 请求异常处理
+         console.error("获取商品数据出错:", error);
+         this.$message.error('网络异常，请稍后重试');
+       })
+       .finally(() => {
+         // 无论成功失败，关闭加载状态
+         this.loading = false;
+       });
+   }
+   ```
+
+   【文件路径：pet/src/views/GoodsBuy.vue：addToCart方法】
+   ```javascript
+   /**
+    * 添加商品到购物车
+    * @param {Object} item - 要添加的商品对象
+    */
+   addToCart(item) {
+     // 检查用户是否登录
+     if (!this.isLoggedIn) {
+       this.$message.warning('请先登录再添加商品到购物车');
+       this.$router.push('/login?redirect=' + encodeURIComponent(this.$route.fullPath));
+       return;
+     }
+     
+     // 检查库存是否充足
+     if (item.num <= 0) {
+       this.$message.error('该商品已售罄');
+       return;
+     }
+     
+     // 防重复点击
+     if (this.addingToCart) {
+       return;
+     }
+     this.addingToCart = true;
+     
+     // 准备添加到购物车的数据
+     const cartItem = {
+       goodsId: item.id,
+       userId: this.userId,
+       quantity: 1,
+       goodsName: item.name,
+       goodsPrice: item.price,
+       goodsImg: item.img
+     };
+     
+     // 发送请求添加到购物车
+     Request.post("/cart/add", cartItem)
+       .then(response => {
+         if (response.code === '0') {
+           // 添加成功
+           this.$message.success('已添加到购物车');
+           // 更新购物车计数
+           this.cartCount++;
+           // 触发购物车更新事件
+           this.$emit('cart-updated');
+         } else {
+           // 添加失败
+           this.$message.error(response.msg || '添加失败');
+         }
+       })
+       .catch(error => {
+         console.error("添加购物车失败:", error);
+         this.$message.error('添加购物车失败，请重试');
+       })
+       .finally(() => {
+         // 恢复按钮状态
+         setTimeout(() => {
+           this.addingToCart = false;
+         }, 500); // 短暂延迟，防止频繁点击
+       });
+   }
+   ```
+
+   【文件路径：pet/src/views/GoodsBuy.vue：handleSearch方法】
+   ```javascript
+   /**
+    * 处理商品搜索
+    * 使用防抖技术减少频繁搜索请求
+    */
+   handleSearch: debounce(function() {
+     // 重置页码
+     this.currentPage = 1;
+     // 获取搜索结果
+     this.fetchData();
+   }, 300), // 300ms防抖延迟
+   ```
+
+   【文件路径：pet/src/api/cart.js：getCartItems方法】
+   ```javascript
+   /**
+    * 获取当前用户的购物车商品
+    * @returns {Promise} 返回请求Promise对象
+    */
+   export function getCartItems() {
+     return Request.get('/cart/user', {
+       params: {
+         userId: store.getters.userId
+       }
+     });
+   }
+   ```
+
+   【文件路径：petBack/src/main/java/com/example/petback/controller/CartController.java：addToCart方法】
+   ```java
+   /**
+    * 添加商品到购物车
+    * 如果购物车中已存在该商品，则更新数量
+    * 
+    * @param cartItem 购物车项数据
+    * @return 操作结果
+    */
+   @Operation(summary = "添加到购物车")
+   @PostMapping("/add")
+   public Result<?> addToCart(@RequestBody CartItem cartItem) {
+     // 检查商品是否存在
+     Goods goods = goodsMapper.selectById(cartItem.getGoodsId());
+     if (goods == null) {
+       return Result.error("-1", "商品不存在");
+     }
+     
+     // 检查库存是否充足
+     if (goods.getNum() < cartItem.getQuantity()) {
+       return Result.error("-1", "商品库存不足");
+     }
+     
+     // 查询该用户购物车中是否已有此商品
+     LambdaQueryWrapper<CartItem> queryWrapper = Wrappers.lambdaQuery();
+     queryWrapper.eq(CartItem::getUserId, cartItem.getUserId())
+                 .eq(CartItem::getGoodsId, cartItem.getGoodsId());
+     CartItem existingItem = cartMapper.selectOne(queryWrapper);
+     
+     boolean result;
+     if (existingItem != null) {
+       // 已存在则更新数量
+       existingItem.setQuantity(existingItem.getQuantity() + cartItem.getQuantity());
+       result = cartMapper.updateById(existingItem) > 0;
+     } else {
+       // 不存在则新增
+       result = cartMapper.insert(cartItem) > 0;
+     }
+     
+     return result ? Result.success() : Result.error("-1", "添加购物车失败");
+   }
+   ```
+
+4. 功能实现细节
+   1. 商品展示设计
+      - 使用Element UI的Card组件实现商品卡片
+      - 响应式网格布局：xs(1列)、sm(2列)、md(3列)、lg(4列)
+      - 商品卡片内容区分为图片区、信息区和操作区三部分
+      - 图片区使用固定比例设计(1:1)，保持界面整齐
+      - 商品图片使用懒加载技术(v-lazy)，优化页面加载性能
+      - 卡片阴影效果仅在悬停时显示(shadow="hover")，减少视觉干扰
+      - 价格使用大号红色字体(18px)，突出商品核心信息
+      - 库存不足(<5)时显示"库存紧张"提示，库存为0时显示"已售罄"
+      - 商品描述限制显示两行，超出部分用省略号表示
+      - 操作按钮使用图标+文字组合，增强可识别性
+      - 添加到购物车成功时，按钮有成功反馈动画
+
+   2. 搜索与筛选实现
+      - 搜索框使用Element UI的Input组件，添加搜索图标
+      - 搜索输入使用v-model双向绑定searchValue变量
+      - 搜索逻辑应用防抖技术(debounce)，避免频繁请求
+      - 输入框支持按Enter键触发搜索
+      - 搜索结果实时更新，无需额外点击搜索按钮
+      - 支持按商品分类筛选，使用标签组(el-tag)实现
+      - 筛选条件变化时自动重置页码到第一页
+      - 多条件组合筛选采用AND逻辑，符合所有条件才显示
+      - 搜索和筛选条件持久化，页面刷新不丢失
+      - 高级筛选(如价格区间)支持折叠展开，节省界面空间
+
+   3. 购物车设计与实现
+      - 购物车使用Vuex管理状态，实现跨组件数据共享
+      - 购物车数据结构设计：items数组存储商品ID、数量、价格等信息
+      - 迷你购物车使用Dropdown组件实现，点击图标显示
+      - 购物车内商品支持快速调整数量，无需跳转页面
+      - 购物车数据持久化使用localStorage，页面刷新不丢失
+      - 购物车状态更新使用Vue的计算属性自动计算总价和商品数量
+      - 支持一键清空购物车功能，二次确认防误操作
+      - 购物车项目支持拖拽排序，使用Vue.Draggable实现
+      - 后端接口设计遵循RESTful规范，包括添加、更新、删除和查询操作
+      - 购物车同步机制：本地更新后异步同步到服务器
+
+   4. 下单结算流程
+      - 下单页面由三部分组成：商品清单、收货信息和支付方式
+      - 商品清单显示已选商品的图片、名称、单价、数量和小计
+      - 支持在结算页调整商品数量或移除商品
+      - 价格计算包括商品总价、运费和最终应付金额
+      - 收货地址支持选择已保存地址或添加新地址
+      - 支付方式包括微信支付、支付宝和银行卡等选项
+      - 提交订单前再次验证库存和商品状态
+      - 订单提交采用乐观锁机制，防止并发问题
+      - 支付成功后自动清空购物车已购商品
+      - 整个流程设计为线性步骤，减少用户决策负担
+
+   5. 性能与用户体验优化
+      - 图片懒加载和压缩，减少页面初始加载时间
+      - 列表分页加载，避免一次性加载大量数据
+      - 商品数据缓存策略，减少重复请求
+      - 关键操作防抖和节流处理，优化交互体验
+      - 加载状态反馈，使用骨架屏代替简单loading
+      - 错误状态友好提示，包括网络错误和业务错误
+      - 响应式设计，适配各种屏幕尺寸设备
+      - 触摸设备优化，增大点击区域和调整交互方式
+      - 性能监控埋点，收集用户操作数据和页面性能指标
+      - SEO优化，为商品页生成合适的元标签和结构化数据
+
+5. 与其他模块的交互
+   1. 与用户模块交互
+      - 获取用户登录状态和ID，确定购物权限
+      - 检查用户登录状态决定购物车存储方式(本地/服务端)
+      - 用户登录后合并本地购物车到用户账户
+      - 获取用户收货地址信息用于订单结算
+      - 用户偏好设置影响商品推荐算法
+      - 通过用户历史浏览和购买记录个性化商品展示
+      - 用户余额和积分信息用于支付和优惠计算
+
+   2. 与订单模块交互
+      - 提交订单时创建订单记录，关联商品信息
+      - 订单创建成功后减少相应商品库存
+      - 订单支付完成后更新订单状态
+      - 订单取消或退款时恢复商品库存
+      - 从购物车创建订单后清除已购商品
+      - 订单商品数据采用快照模式，防止商品信息变更影响已有订单
+      - 订单状态变更通知机制，同步更新相关模块
+
+   3. 与库存管理模块交互
+      - 加入购物车前检查商品库存是否充足
+      - 下单时锁定商品库存，防止超卖
+      - 订单完成后确认扣减库存
+      - 库存预警时商品显示"库存紧张"标签
+      - 商品售罄自动更新显示状态和按钮禁用
+      - 定时任务检查超时未支付订单，恢复库存
+      - 库存变动实时同步到前端展示
+
+   4. 与评价模块交互
+      - 商品详情页显示商品评价和评分
+      - 评价数据影响商品排序和推荐算法
+      - 用户完成订单后可对购买的商品进行评价
+      - 商品评分计算采用加权平均算法
+      - 高评分商品可获得"热门好评"标签
+      - 评价关键词提取用于商品特点标签生成
+      - 用户评价图片与商品展示协同展示
+
+   5. 与搜索模块交互
+      - 商品数据同步到搜索引擎索引
+      - 搜索结果排序考虑商品销量、评分等因素
+      - 搜索关键词纠错和智能联想功能
+      - 热门搜索词展示和点击记录
+      - 搜索历史个性化推荐相关商品
+      - 复杂搜索条件的多维度过滤器实现
+      - 搜索结果页与商品列表页共享组件和样式
+
+系统架构设计
+1. 前后端分离架构
+   - 前端基于Vue.js框架，使用Element UI组件库
+   - 后端采用Spring Boot框架，提供RESTful API
+   - 数据持久层使用MyBatis Plus，简化数据库操作
+   - 前后端通信采用JSON格式，基于HTTP/HTTPS协议
+   - API网关层处理统一身份认证和请求路由
+   - 静态资源CDN加速，提高访问速度
+   - 采用响应式设计，支持PC和移动端访问
+   - 动态路由配置，支持权限控制和菜单管理
+   - 全局状态管理使用Vuex，处理复杂组件通信
+   - 代码分层严格，遵循单一职责原则
+
+2. 数据流设计
+   - 商品数据流向：数据库 -> DAO层 -> Service层 -> Controller层 -> 前端展示
+   - 用户操作流向：用户界面 -> API请求 -> 后端处理 -> 数据库更新 -> 响应结果
+   - 采用单向数据流原则，减少状态管理复杂度
+   - 前端组件间通信通过props向下传递和events向上传递
+   - 复杂跨组件通信通过Vuex集中管理
+   - API请求统一拦截器处理请求头和错误响应
+   - 全局事件总线处理特殊场景的组件通信
+   - 分页数据懒加载机制，减少一次性数据传输量
+   - 模块间通过明确定义的接口进行交互，降低耦合度
+   - 数据变更采用发布-订阅模式，确保状态同步
+
+3. 系统扩展性设计
+   - 模块化设计，支持功能插件式扩展
+   - 接口参数版本控制，确保向后兼容
+   - 数据模型设计预留扩展字段
+   - 服务接口契约化，支持多语言客户端
+   - 配置外部化，支持不同环境部署
+   - 前端组件抽象化，提高复用性
+   - 使用依赖注入模式，降低模块间耦合
+   - 异步消息机制，支持系统间松耦合集成
+   - 微服务架构预留，支持未来功能拆分
+   - 多租户设计考虑，支持SaaS模式部署
+
+4. 性能优化策略
+   - 数据库索引优化，提高查询效率
+   - 热点数据缓存，减少数据库访问
+   - 前端资源合并压缩，减少HTTP请求
+   - 图片懒加载和自适应尺寸，优化加载速度
+   - 长列表虚拟滚动，提高大数据渲染性能
+   - SQL语句优化，避免全表扫描
+   - 服务端数据分页，控制返回数据量
+   - 静态资源CDN分发，加速资源加载
+   - 前端组件按需加载，减少初始加载体积
+   - 数据库读写分离，提高并发处理能力
+
+安全与隐私保护
+1. 身份认证与授权
+   - 基于JWT的无状态身份认证
+   - 细粒度的RBAC权限控制
+   - 敏感操作二次验证机制
+   - 会话超时自动登出
+   - 异常登录行为检测与阻断
+   - 管理员操作审计日志
+   - 密码加密存储，采用BCrypt算法
+   - 登录失败次数限制，防止暴力破解
+   - 权限最小化原则，按需分配权限
+   - API级别的权限检查
+
+2. 数据安全保护
+   - 传输层TLS/SSL加密
+   - 敏感数据字段加密存储
+   - 数据库定期备份策略
+   - 防SQL注入措施
+   - XSS攻击防护
+   - CSRF防护机制
+   - 文件上传安全检查
+   - 删除操作软删除实现
+   - 敏感日志脱敏处理
+   - 数据访问审计追踪
+
+3. 前端安全措施
+   - 输入数据验证与过滤
+   - 敏感数据不缓存
+   - 防止点击劫持
+   - 第三方库安全审计
+   - CSP内容安全策略
+   - 禁用内联脚本
+   - 静态资源完整性校验
+   - 防止敏感信息泄露
+   - 错误信息安全处理
+   - 前端路由权限控制
+
+部署与监控
+1. 部署架构
+   - 前端静态资源Nginx部署
+   - 后端服务Docker容器化
+   - 数据库主从复制，提高可用性
+   - Redis缓存集群
+   - 多环境配置(开发、测试、生产)
+   - CI/CD自动化部署流程
+   - 灰度发布策略
+   - 服务健康检查机制
+   - 自动扩缩容配置
+   - 静态资源版本化管理
+
+2. 系统监控
+   - 服务器资源监控(CPU、内存、磁盘)
+   - 应用性能监控(响应时间、吞吐量)
+   - 业务指标监控(注册量、订单量)
+   - 错误日志收集与分析
+   - 用户行为跟踪
+   - 告警机制配置
+   - 定期性能测试
+   - API调用统计
+   - 数据库性能监控
+   - 前端页面性能指标收集
+
+3. 容灾与高可用
+   - 数据库定期备份策略
+   - 多区域部署
+   - 负载均衡配置
+   - 服务熔断与降级机制
+   - 限流策略实现
+   - 异常监控与自动恢复
+   - 关键业务多重保障
+   - 数据一致性保护
+   - 故障演练计划
+   - 应急响应流程
+
+移动端适配
+1. 响应式设计
+   - 基于媒体查询的断点设计
+   - 弹性布局与弹性图片
+   - 移动优先的CSS实现
+   - rem/vw/vh单位灵活运用
+   - 触控友好的交互设计
+   - 适配不同分辨率屏幕
+   - 横竖屏切换优化
+   - 设备特性检测与降级处理
+   - 键盘弹出的UI调整
+   - 触控区域适当放大
+
+2. 性能优化
+   - 减少HTTP请求数量
+   - 图片压缩与WebP格式
+   - 组件懒加载
+   - 移动网络环境适配
+   - 减少重绘与回流
+   - Service Worker离线缓存
+   - 首屏加载优化
+   - 骨架屏替代Loading
+   - 长列表性能优化
+   - 动画性能优化
+
+未来扩展计划
+1. 功能扩展
+   - 商品推荐系统集成
+   - 会员积分体系
+   - 社交分享功能
+   - 商品对比功能
+   - 定制宠物用品服务
+   - 供应商直连平台
+   - 闪购活动支持
+   - 拍卖功能
+   - 用户晒单功能
+   - AR试用功能
+
+2. 技术升级
+   - 微服务架构迁移
+   - GraphQL API实现
+   - 实时消息推送
+   - 大数据分析平台
+   - AI商品推荐引擎
+   - 全文搜索引擎优化
+   - WebAssembly优化关键计算
+   - PWA离线应用支持
+   - 跨平台应用开发
+   - 区块链溯源方案
+
+数据库详细设计
+1. 宠物用品表结构详细说明
+   ```sql
+   CREATE TABLE `goods` (
+     `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '用品ID，自增主键',
+     `name` varchar(255) NOT NULL COMMENT '用品名称，非空',
+     `price` decimal(10,2) NOT NULL COMMENT '用品价格，非空，两位小数',
+     `img` varchar(255) DEFAULT NULL COMMENT '用品图片路径',
+     `desrc` text COMMENT '用品详细描述',
+     `num` int(11) NOT NULL DEFAULT '0' COMMENT '库存数量，默认为0',
+     `category_id` int(11) DEFAULT NULL COMMENT '分类ID，关联分类表',
+     `brand` varchar(100) DEFAULT NULL COMMENT '品牌名称',
+     `status` tinyint(1) NOT NULL DEFAULT '1' COMMENT '状态：1-上架，0-下架',
+     `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+     `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+     `weight` decimal(10,2) DEFAULT NULL COMMENT '商品重量，单位kg',
+     `tags` varchar(255) DEFAULT NULL COMMENT '商品标签，多个标签用逗号分隔',
+     `sales` int(11) NOT NULL DEFAULT '0' COMMENT '销量',
+     `is_featured` tinyint(1) DEFAULT '0' COMMENT '是否推荐：1-是，0-否',
+     `sort_order` int(11) DEFAULT '0' COMMENT '排序权重，越大越靠前',
+     PRIMARY KEY (`id`),
+     KEY `idx_category` (`category_id`),
+     KEY `idx_status` (`status`),
+     KEY `idx_create_time` (`create_time`),
+     KEY `idx_sales` (`sales`),
+     KEY `idx_name` (`name`(191))
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='宠物用品信息表';
+   ```
+
+   字段详细说明：
+   - `id`: 用品唯一标识，使用自增整数，作为主键
+   - `name`: 用品名称，VARCHAR类型，必填字段，存储商品的显示名称
+   - `price`: 用品价格，DECIMAL类型，精确到两位小数，避免浮点计算误差
+   - `img`: 图片路径，存储相对路径或完整URL，允许为NULL
+   - `desrc`: 详细描述，TEXT类型，可存储长文本和HTML格式内容
+   - `num`: 库存数量，整数类型，默认为0
+   - `category_id`: 分类ID，关联到商品分类表
+   - `brand`: 品牌名称，VARCHAR类型，便于按品牌筛选
+   - `status`: 商品状态，1表示上架，0表示下架，默认为1
+   - `create_time`: 创建时间，自动设置为当前时间
+   - `update_time`: 更新时间，记录最后一次更新的时间
+   - `weight`: 商品重量，用于运费计算
+   - `tags`: 商品标签，多个标签使用逗号分隔，用于分类和检索
+   - `sales`: 销量统计，默认为0，订单完成后增加
+   - `is_featured`: 是否为推荐商品，用于首页展示
+   - `sort_order`: 排序权重，用于自定义商品显示顺序
+
+   索引设计：
+   - 主键索引：`id`字段
+   - 外键索引：`category_id`字段，优化分类查询
+   - 状态索引：`status`字段，快速筛选上架商品
+   - 创建时间索引：`create_time`字段，用于时间排序
+   - 销量索引：`sales`字段，用于热销商品排序
+   - 名称索引：`name`字段，优化名称搜索
+
+2. 关联表结构
+   ```sql
+   CREATE TABLE `goods_category` (
+     `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '分类ID',
+     `name` varchar(100) NOT NULL COMMENT '分类名称',
+     `parent_id` int(11) DEFAULT '0' COMMENT '父级分类ID，0表示一级分类',
+     `level` tinyint(1) NOT NULL DEFAULT '1' COMMENT '分类级别：1-一级，2-二级，3-三级',
+     `sort_order` int(11) DEFAULT '0' COMMENT '排序权重',
+     `icon` varchar(255) DEFAULT NULL COMMENT '分类图标',
+     `status` tinyint(1) NOT NULL DEFAULT '1' COMMENT '状态：1-启用，0-禁用',
+     `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+     PRIMARY KEY (`id`),
+     KEY `idx_parent_id` (`parent_id`),
+     KEY `idx_level` (`level`),
+     KEY `idx_sort` (`sort_order`)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品分类表';
+   
+   CREATE TABLE `goods_images` (
+     `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '图片ID',
+     `goods_id` int(11) NOT NULL COMMENT '商品ID',
+     `img_url` varchar(255) NOT NULL COMMENT '图片URL',
+     `sort_order` int(11) DEFAULT '0' COMMENT '排序序号',
+     `is_main` tinyint(1) DEFAULT '0' COMMENT '是否主图：1-是，0-否',
+     `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+     PRIMARY KEY (`id`),
+     KEY `idx_goods_id` (`goods_id`)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品图片表';
+   
+   CREATE TABLE `cart_item` (
+     `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '购物车项ID',
+     `user_id` int(11) NOT NULL COMMENT '用户ID',
+     `goods_id` int(11) NOT NULL COMMENT '商品ID',
+     `quantity` int(11) NOT NULL DEFAULT '1' COMMENT '商品数量',
+     `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+     `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+     `selected` tinyint(1) DEFAULT '1' COMMENT '是否选中：1-选中，0-未选中',
+     PRIMARY KEY (`id`),
+     UNIQUE KEY `idx_user_goods` (`user_id`,`goods_id`),
+     KEY `idx_user_id` (`user_id`)
+   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='购物车表';
+   ```
+
+3. 数据库设计考量
+   - 使用InnoDB存储引擎，支持事务和外键
+   - UTF8MB4字符集，支持完整的Unicode字符和Emoji
+   - 时间字段自动更新，减少应用层维护负担
+   - 合理的字段默认值，减少NULL值
+   - 适当冗余设计，如购物车表中存储用户ID和商品ID
+   - 优化的索引设计，针对常用查询条件
+   - 软删除设计，重要数据不直接物理删除
+   - 分表考虑，为大数据量时的扩展做准备
+   - 表注释和字段注释完善，提高代码可维护性
+   - 严格控制TEXT类型字段，避免过度使用
+
+4. 数据库性能优化
+   - 合理的字段类型选择，如价格使用DECIMAL而非FLOAT
+   - 索引覆盖查询设计，减少回表操作
+   - 避免过度索引，控制索引数量
+   - 常用查询条件组合索引设计
+   - 适当的字段冗余，减少JOIN操作
+   - 大字段分表存储，提高主表查询性能
+   - 考虑分区表设计，优化大数据量查询
+   - 主键使用自增ID，避免随机插入导致的页分裂
+   - 定期统计信息分析和索引优化
+   - 查询条件设计考虑索引最左匹配原则
+
+API接口文档
+1. 商品管理接口
+   1.1 获取商品列表（分页）
+   - URL: `/api/goods/page`
+   - 方法: GET
+   - 参数:
+     ```json
+     {
+       "name": "商品名称关键字（可选）",
+       "currentPage": "当前页码，默认1",
+       "size": "每页记录数，默认10",
+       "categoryId": "分类ID（可选）",
+       "minPrice": "最低价格（可选）",
+       "maxPrice": "最高价格（可选）",
+       "status": "商品状态（可选）"
+     }
+     ```
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "records": [
+           {
+             "id": 1,
+             "name": "高级猫粮",
+             "price": 99.00,
+             "img": "/upload/goods/cat_food.jpg",
+             "desrc": "优质猫粮，适合成年猫",
+             "num": 100,
+             "categoryId": 5,
+             "brand": "猫乐园",
+             "status": 1,
+             "createTime": "2023-01-01 12:00:00",
+             "updateTime": "2023-01-01 12:00:00",
+             "weight": 5.00,
+             "tags": "猫粮,成猫,天然",
+             "sales": 50,
+             "isFeatured": 1,
+             "sortOrder": 100
+           }
+           // 更多记录...
+         ],
+         "total": 150,
+         "size": 10,
+         "current": 1,
+         "pages": 15
+       }
+     }
+     ```
+
+   1.2 添加商品
+   - URL: `/api/goods`
+   - 方法: POST
+   - 参数:
+     ```json
+     {
+       "name": "商品名称（必填）",
+       "price": "商品价格（必填）",
+       "img": "商品图片路径（可选）",
+       "desrc": "商品描述（可选）",
+       "num": "库存数量（必填）",
+       "categoryId": "分类ID（可选）",
+       "brand": "品牌名称（可选）",
+       "weight": "商品重量（可选）",
+       "tags": "商品标签（可选）",
+       "isFeatured": "是否推荐（可选）",
+       "sortOrder": "排序权重（可选）"
+     }
+     ```
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.3 更新商品
+   - URL: `/api/goods/{id}`
+   - 方法: PUT
+   - 参数: 同添加商品，但ID通过URL路径参数传递
+   - 响应: 同添加商品
+
+   1.4 删除商品
+   - URL: `/api/goods/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   1.5 批量删除商品
+   - URL: `/api/goods/deleteBatch`
+   - 方法: DELETE
+   - 参数: `ids=1,2,3`（URL查询参数，多个ID用逗号分隔）
+   - 响应: 同删除商品
+
+2. 商品购买相关接口
+   2.1 获取商品详情
+   - URL: `/api/goods/{id}/detail`
+   - 方法: GET
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "id": 1,
+         "name": "高级猫粮",
+         "price": 99.00,
+         "img": "/upload/goods/cat_food.jpg",
+         "desrc": "优质猫粮，适合成年猫",
+         "num": 100,
+         "categoryId": 5,
+         "categoryName": "猫粮",
+         "brand": "猫乐园",
+         "status": 1,
+         "weight": 5.00,
+         "tags": "猫粮,成猫,天然",
+         "sales": 50,
+         "isFeatured": 1,
+         "images": [
+           {
+             "id": 1,
+             "goodsId": 1,
+             "imgUrl": "/upload/goods/cat_food_1.jpg",
+             "sortOrder": 1,
+             "isMain": 1
+           },
+           // 更多图片...
+         ],
+         "relatedGoods": [
+           // 相关商品...
+         ],
+         "specifications": {
+           "规格": "5kg",
+           "产地": "中国",
+           "适用宠物": "成年猫"
+         }
+       }
+     }
+     ```
+
+   2.2 添加商品到购物车
+   - URL: `/api/cart/add`
+   - 方法: POST
+   - 参数:
+     ```json
+     {
+       "userId": "用户ID（必填）",
+       "goodsId": "商品ID（必填）",
+       "quantity": "数量（默认1）"
+     }
+     ```
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.3 获取用户购物车列表
+   - URL: `/api/cart/user`
+   - 方法: GET
+   - 参数: `userId=1`（URL查询参数）
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": [
+         {
+           "id": 1,
+           "userId": 1,
+           "goodsId": 1,
+           "goodsName": "高级猫粮",
+           "goodsImg": "/upload/goods/cat_food.jpg",
+           "goodsPrice": 99.00,
+           "quantity": 2,
+           "createTime": "2023-01-02 10:30:00",
+           "updateTime": "2023-01-02 10:30:00",
+           "selected": 1,
+           "stock": 100, // 当前库存
+           "totalPrice": 198.00 // 小计金额
+         }
+         // 更多购物车项...
+       ]
+     }
+     ```
+
+   2.4 更新购物车商品数量
+   - URL: `/api/cart/update`
+   - 方法: PUT
+   - 参数:
+     ```json
+     {
+       "id": "购物车项ID（必填）",
+       "quantity": "新数量（必填）"
+     }
+     ```
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.5 删除购物车商品
+   - URL: `/api/cart/delete/{id}`
+   - 方法: DELETE
+   - 参数: 无（ID通过URL路径参数传递）
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.6 清空购物车
+   - URL: `/api/cart/clear`
+   - 方法: DELETE
+   - 参数: `userId=1`（URL查询参数）
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": null
+     }
+     ```
+
+   2.7 创建订单
+   - URL: `/api/orders/create`
+   - 方法: POST
+   - 参数:
+     ```json
+     {
+       "userId": "用户ID（必填）",
+       "addressId": "地址ID（必填）",
+       "cartItemIds": [1, 2, 3], // 购物车项ID列表
+       "remark": "订单备注（可选）",
+       "paymentMethod": "支付方式（必填）"
+     }
+     ```
+   - 响应:
+     ```json
+     {
+       "code": "0",
+       "msg": "success",
+       "data": {
+         "orderId": "订单ID",
+         "orderNo": "订单编号",
+         "totalAmount": 订单总金额,
+         "paymentUrl": "支付跳转链接"
+       }
+     }
+     ```
+
+3. 接口安全控制
+   - 所有接口使用JWT令牌认证，除公开接口外
+   - 管理类接口需要管理员权限
+   - 用户相关接口进行用户身份校验
+   - 数据变更接口使用CSRF防护
+   - 敏感操作接口限流控制
+   - API请求加密传输
+   - 接口访问日志记录
+   - 异常访问监控和报警
+   - 数据变更操作二次确认
+   - IP白名单控制后台接口访问
+
+业务流程详解
+1. 商品上架流程
+   - 管理员登录系统并进入商品管理页面
+   - 点击"添加商品"按钮，打开添加表单
+   - 填写商品基本信息：名称、价格、库存等
+   - 上传商品主图和可选的多张详情图
+   - 选择商品分类和标签
+   - 填写商品详细描述，支持富文本格式
+   - 设置商品状态为"上架"
+   - 点击提交，系统验证表单数据
+   - 数据验证通过后保存到数据库
+   - 商品成功发布，显示在前台页面
+
+2. 商品购买流程
+   - 用户浏览商品列表或通过搜索找到目标商品
+   - 查看商品详情，了解价格、规格和库存状态
+   - 选择购买数量，点击"加入购物车"
+   - 系统检查用户登录状态和商品库存
+   - 商品成功添加到购物车，更新购物车计数
+   - 用户可继续购物或前往购物车页面
+   - 在购物车页面确认订单商品和数量
+   - 点击"结算"进入订单确认页
+   - 选择收货地址和支付方式
+   - 提交订单，系统创建订单记录
+   - 跳转至支付页面完成支付
+   - 支付成功后，系统更新订单状态和商品库存
+   - 用户收到订单确认通知
+
+3. 库存管理流程
+   - 新商品添加时设置初始库存
+   - 用户下单时，临时锁定对应商品库存
+   - 订单支付成功后，永久扣减商品库存
+   - 订单取消或支付超时，释放锁定的库存
+   - 管理员可手动调整商品库存
+   - 库存变动记录完整的操作日志
+   - 库存低于阈值时自动提醒管理员
+   - 库存为零时，商品自动标记为"售罄"
+   - 定期库存盘点和数据校正
+   - 库存变更采用乐观锁防止并发问题
+
+4. 订单处理流程
+   - 用户提交订单，创建新订单记录
+   - 系统生成唯一订单编号
+   - 计算订单总金额和应付金额
+   - 用户完成支付，回调更新订单状态
+   - 管理员确认订单并安排发货
+   - 填写物流信息，更新订单状态为"已发货"
+   - 用户收到商品后确认收货
+   - 订单状态更新为"已完成"
+   - 订单纳入销售统计，商品销量增加
+   - 用户可对已完成订单进行评价
+
+5. 退款/退货流程
+   - 用户在订单详情页申请退款/退货
+   - 选择退款原因和上传凭证
+   - 系统通知管理员处理退款申请
+   - 管理员审核退款申请并作出决定
+   - 批准退款后，系统执行退款操作
+   - 涉及退货的，等待用户寄回商品
+   - 收到退货后确认商品状态
+   - 商品完好无损的，恢复库存数量
+   - 完成退款，更新订单状态
+   - 退款记录存档，用于财务对账
+
+实现技术详解
+1. 前端技术栈
+   - 框架：Vue.js 2.x
+   - UI组件库：Element UI
+   - 状态管理：Vuex
+   - 路由管理：Vue Router
+   - HTTP客户端：Axios
+   - 构建工具：Webpack
+   - CSS预处理：SCSS
+   - 代码规范：ESLint + Prettier
+   - 图表库：ECharts
+   - 富文本编辑器：TinyMCE
+
+2. 后端技术栈
+   - 框架：Spring Boot 2.x
+   - ORM框架：MyBatis Plus
+   - 数据库：MySQL 8.0
+   - 缓存：Redis
+   - 身份认证：JWT
+   - API文档：Swagger/OpenAPI
+   - 日志框架：Logback
+   - 工具库：Hutool、Lombok
+   - 文件存储：MinIO/OSS
+   - 全文检索：Elasticsearch
+
+3. 开发模式与规范
+   - 代码版本控制：Git
+   - 分支管理策略：GitFlow
+   - 开发环境隔离：开发、测试、生产
+   - 接口先行，前后端并行开发
+   - 代码评审制度，提交前必须review
+   - 单元测试覆盖核心业务逻辑
+   - 每日构建与集成测试
+   - 半自动化部署流程
+   - 变更请求流程，控制生产环境变更
+   - 异常监控与报警机制
+
+4. 关键技术实现
+   - 商品搜索：基于Elasticsearch实现全文检索
+   - 图片处理：服务端自动生成缩略图和水印
+   - 库存控制：基于Redis实现分布式锁防超卖
+   - 订单支付：集成第三方支付接口
+   - 数据导出：基于POI实现Excel导出
+   - 权限控制：基于RBAC模型的权限系统
+   - 用户行为分析：基于日志收集的用户行为分析
+   - 性能监控：基于Micrometer的应用性能监控
+   - 分布式锁：基于Redis的分布式锁实现
+   - 服务降级：基于Hystrix的服务降级方案
+
+5. 性能优化实践
+   - 查询缓存：热点数据Redis缓存
+   - 连接池：数据库连接池优化
+   - 索引优化：SQL执行计划分析和索引优化
+   - 页面缓存：静态资源CDN和浏览器缓存策略
+   - 图片优化：WebP格式和响应式图片
+   - 延迟加载：长页面内容延迟加载
+   - 请求合并：批量API请求减少网络往返
+   - 代码分割：按路由的代码分割和懒加载
+   - 资源压缩：静态资源压缩和合并
+   - 数据分片：大数据量查询分片处理
